@@ -15,6 +15,7 @@ import (
 const createReviewTasksTable = `
 CREATE TABLE IF NOT EXISTS review_tasks (
     task_id TEXT PRIMARY KEY,
+    version BIGINT NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
     current_stage TEXT NOT NULL,
     contract_type TEXT NOT NULL,
@@ -61,28 +62,80 @@ func (s *TaskStore) Save(ctx context.Context, task *domain.ContractReviewTask) e
 		return err
 	}
 
-	_, err = s.pool.Exec(ctx, `
+	if task.Version == 0 {
+		task.Version = 1
+		payload, err = marshalTask(task)
+		if err != nil {
+			return err
+		}
+		commandTag, err := s.pool.Exec(ctx, `
 INSERT INTO review_tasks (
-    task_id, status, current_stage, contract_type, needs_human_review, created_at, updated_at, payload
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (task_id) DO UPDATE SET
-    status = EXCLUDED.status,
-    current_stage = EXCLUDED.current_stage,
-    contract_type = EXCLUDED.contract_type,
-    needs_human_review = EXCLUDED.needs_human_review,
-    updated_at = EXCLUDED.updated_at,
-    payload = EXCLUDED.payload
+    task_id, version, status, current_stage, contract_type, needs_human_review, created_at, updated_at, payload
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT DO NOTHING
+`,
+			task.TaskID,
+			task.Version,
+			task.Status,
+			task.CurrentStage,
+			task.ContractType,
+			task.NeedsHumanReview,
+			task.CreatedAt,
+			task.UpdatedAt,
+			payload,
+		)
+		if err != nil {
+			return err
+		}
+		if commandTag.RowsAffected() == 0 {
+			return domain.ErrTaskVersionConflict
+		}
+		return nil
+	}
+
+	nextVersion := task.Version + 1
+	task.Version = nextVersion
+	payload, err = marshalTask(task)
+	if err != nil {
+		return err
+	}
+
+	commandTag, err := s.pool.Exec(ctx, `
+UPDATE review_tasks
+SET version = $2,
+    status = $3,
+    current_stage = $4,
+    contract_type = $5,
+    needs_human_review = $6,
+    updated_at = $7,
+    payload = $8
+WHERE task_id = $1 AND version = $9
 `,
 		task.TaskID,
+		nextVersion,
 		task.Status,
 		task.CurrentStage,
 		task.ContractType,
 		task.NeedsHumanReview,
-		task.CreatedAt,
 		task.UpdatedAt,
 		payload,
+		nextVersion-1,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if commandTag.RowsAffected() == 0 {
+		var exists bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM review_tasks WHERE task_id = $1)`, task.TaskID).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return domain.ErrReviewTaskNotFound
+		}
+		task.Version--
+		return domain.ErrTaskVersionConflict
+	}
+	return nil
 }
 
 func (s *TaskStore) Get(ctx context.Context, taskID string) (*domain.ContractReviewTask, error) {
@@ -115,6 +168,11 @@ WHERE 1 = 1`
 	if filter.ContractType != "" && filter.ContractType != domain.ContractTypeUnknown {
 		query += fmt.Sprintf(" AND contract_type = $%d", index)
 		args = append(args, filter.ContractType)
+		index++
+	}
+	if filter.RootTaskID != "" {
+		query += fmt.Sprintf(" AND payload->>'root_task_id' = $%d", index)
+		args = append(args, filter.RootTaskID)
 		index++
 	}
 	if filter.Query != "" {
@@ -159,7 +217,10 @@ func (s *TaskStore) Close() {
 }
 
 func (s *TaskStore) ensureSchema(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, createReviewTasksTable)
+	if _, err := s.pool.Exec(ctx, createReviewTasksTable); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `ALTER TABLE review_tasks ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1`)
 	return err
 }
 

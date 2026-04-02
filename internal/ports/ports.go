@@ -59,3 +59,8 @@ type CheckpointStore interface {
 	Get(ctx context.Context, checkpointID string) (*domain.ReviewCheckpoint, error)
 	Delete(ctx context.Context, checkpointID string) error
 }
+
+type IdempotencyStore interface {
+	Get(ctx context.Context, scope, key string) (string, bool, error)
+	Save(ctx context.Context, scope, key, value string) error
+}

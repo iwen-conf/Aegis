@@ -1,0 +1,68 @@
+services:
+  aegis-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aegis-api:local
+    container_name: aegis-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      AEGIS_HTTP_ADDR: ":8080"
+      AEGIS_POSTGRES_DSN: "postgres://aegis:aegis@postgres:5432/aegis?sslmode=disable"
+      AEGIS_POSTGRES_AUTO_MIGRATE: "true"
+      AEGIS_REDIS_URL: "redis://redis:6379/0"
+      AEGIS_REDIS_CHECKPOINT_TTL: "${AEGIS_REDIS_CHECKPOINT_TTL:-24h}"
+      AEGIS_IDEMPOTENCY_TTL: "${AEGIS_IDEMPOTENCY_TTL:-24h}"
+      AEGIS_ALERT_WEBHOOK_URL: "${AEGIS_ALERT_WEBHOOK_URL:-}"
+      AEGIS_ALERT_LOCK_TTL: "${AEGIS_ALERT_LOCK_TTL:-12h}"
+      AEGIS_LLM_PROVIDER: "${AEGIS_LLM_PROVIDER:-rulebased}"
+      AEGIS_LLM_BASE_URL: "${AEGIS_LLM_BASE_URL:-https://api.openai.com/v1}"
+      AEGIS_LLM_API_KEY: "${AEGIS_LLM_API_KEY:-}"
+      AEGIS_LLM_MODEL: "${AEGIS_LLM_MODEL:-}"
+      AEGIS_LLM_TIMEOUT: "${AEGIS_LLM_TIMEOUT:-30s}"
+      AEGIS_RETRIEVER_PROVIDER: "${AEGIS_RETRIEVER_PROVIDER:-embedded}"
+      AEGIS_KNOWLEDGE_FILE: "${AEGIS_KNOWLEDGE_FILE:-config/knowledge/default.json}"
+      AEGIS_ADMIN_BEARER_TOKEN: "${AEGIS_ADMIN_BEARER_TOKEN:-}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: aegis-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aegis
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: aegis
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegis"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: aegis-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres_data:
+  redis_data:

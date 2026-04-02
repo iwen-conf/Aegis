@@ -82,8 +82,11 @@ func (h *Handler) Routes() http.Handler {
 	reviewMux.HandleFunc("GET /v1/reviews", h.handleListReviews)
 	reviewMux.HandleFunc("POST /v1/reviews", h.handleCreateReview)
 	reviewMux.HandleFunc("GET /v1/reviews/{taskID}", h.handleGetReview)
+	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/timeline", h.handleGetTimeline)
+	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/versions", h.handleListReviewVersions)
 	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/report", h.handleGetReport)
 	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/report/export", h.handleExportReport)
+	reviewMux.HandleFunc("POST /v1/reviews/{taskID}/rerun", h.handleRerunReview)
 	reviewMux.HandleFunc("POST /v1/reviews/{taskID}/resume", h.handleResumeReview)
 
 	root.Handle("/v1/admin/", adminAuthMiddleware(h.authConfig, adminMux))
@@ -275,9 +278,10 @@ func parseCreateReviewRequest(r *http.Request) (domain.CreateReviewRequest, erro
 			return domain.CreateReviewRequest{}, errors.New("请求内容无法识别，请检查字段格式后重试。")
 		}
 		return domain.CreateReviewRequest{
-			ContractName: request.ContractName,
-			ContractType: domain.NormalizeContractType(request.ContractType),
-			Content:      request.Content,
+			ContractName:   request.ContractName,
+			ContractType:   domain.NormalizeContractType(request.ContractType),
+			Content:        request.Content,
+			IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 		}, nil
 	case strings.HasPrefix(mediaType, "multipart/form-data"):
 		if err := r.ParseMultipartForm(16 << 20); err != nil {
@@ -296,10 +300,11 @@ func parseCreateReviewRequest(r *http.Request) (domain.CreateReviewRequest, erro
 		}
 
 		return domain.CreateReviewRequest{
-			ContractName: r.FormValue("contract_name"),
-			ContractType: domain.NormalizeContractType(r.FormValue("contract_type")),
-			FileName:     header.Filename,
-			FileData:     data,
+			ContractName:   r.FormValue("contract_name"),
+			ContractType:   domain.NormalizeContractType(r.FormValue("contract_type")),
+			FileName:       header.Filename,
+			FileData:       data,
+			IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 		}, nil
 	default:
 		return domain.CreateReviewRequest{}, errors.New("当前只支持 JSON 或 multipart 文件上传请求。")
@@ -354,6 +359,40 @@ func (h *Handler) handleGetReview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) handleGetTimeline(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("taskID")
+	events, err := h.reviewService.GetTimeline(r.Context(), taskID)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, responseEnvelope{
+		Message: "已返回任务时间线。",
+		Data: map[string]any{
+			"items": events,
+			"count": len(events),
+		},
+	})
+}
+
+func (h *Handler) handleListReviewVersions(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("taskID")
+	items, err := h.reviewService.ListReviewVersions(r.Context(), taskID)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, responseEnvelope{
+		Message: "已返回任务版本列表。",
+		Data: map[string]any{
+			"items": items,
+			"count": len(items),
+		},
+	})
+}
+
 func (h *Handler) handleGetReport(w http.ResponseWriter, r *http.Request) {
 	taskID := r.PathValue("taskID")
 	report, err := h.reviewService.GetReport(r.Context(), taskID)
@@ -393,9 +432,10 @@ func (h *Handler) handleResumeReview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	task, err := h.reviewService.ResumeReview(r.Context(), taskID, domain.ResumeReviewRequest{
-		Reviewer: request.Reviewer,
-		Action:   request.Action,
-		Notes:    request.Notes,
+		Reviewer:       request.Reviewer,
+		Action:         request.Action,
+		Notes:          request.Notes,
+		IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 	})
 	if err != nil {
 		h.writeDomainError(w, err)
@@ -408,10 +448,30 @@ func (h *Handler) handleResumeReview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) handleRerunReview(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("taskID")
+	task, err := h.reviewService.RerunReview(r.Context(), taskID, strings.TrimSpace(r.Header.Get("Idempotency-Key")))
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, responseEnvelope{
+		Message: "已创建新的审查版本。",
+		Data:    task,
+	})
+}
+
 func (h *Handler) writeDomainError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrReviewTaskNotFound):
 		writeError(w, http.StatusNotFound, "未找到对应的审查任务。")
+	case errors.Is(err, domain.ErrTaskAlreadyFinalized):
+		writeError(w, http.StatusConflict, "当前任务已经结束，不能再次提交相同处理。")
+	case errors.Is(err, domain.ErrRerunBlocked):
+		writeError(w, http.StatusConflict, "当前任务仍在处理中或等待人工复核，暂时不能创建新版本。")
+	case errors.Is(err, domain.ErrTaskVersionConflict):
+		writeError(w, http.StatusConflict, "当前任务已被其他操作更新，请刷新后重试。")
 	case errors.Is(err, domain.ErrReportNotFound):
 		writeError(w, http.StatusNotFound, "当前任务的审查报告尚未生成。")
 	case errors.Is(err, domain.ErrHumanReviewNotReady):

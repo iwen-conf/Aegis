@@ -7,10 +7,14 @@ import (
 )
 
 var (
-	ErrReviewTaskNotFound  = errors.New("review task not found")
-	ErrCheckpointNotFound  = errors.New("checkpoint not found")
-	ErrHumanReviewNotReady = errors.New("review task is not waiting for human review")
-	ErrReportNotFound      = errors.New("review report not found")
+	ErrReviewTaskNotFound   = errors.New("review task not found")
+	ErrCheckpointNotFound   = errors.New("checkpoint not found")
+	ErrHumanReviewNotReady  = errors.New("review task is not waiting for human review")
+	ErrReportNotFound       = errors.New("review report not found")
+	ErrReviewSourceMissing  = errors.New("review source content not found")
+	ErrTaskVersionConflict  = errors.New("review task version conflict")
+	ErrTaskAlreadyFinalized = errors.New("review task already finalized")
+	ErrRerunBlocked         = errors.New("review task rerun blocked")
 )
 
 type ContractType string
@@ -53,6 +57,21 @@ const (
 	StageAggregate   ReviewStage = "aggregate"
 	StageHumanReview ReviewStage = "human_review"
 	StageReport      ReviewStage = "report"
+)
+
+type TaskEventType string
+
+const (
+	TaskEventCreated              TaskEventType = "task_created"
+	TaskEventParseCompleted       TaskEventType = "parse_completed"
+	TaskEventRulesEvaluated       TaskEventType = "rules_evaluated"
+	TaskEventSpecialistCompleted  TaskEventType = "specialist_completed"
+	TaskEventAggregateCompleted   TaskEventType = "aggregate_completed"
+	TaskEventHumanReviewQueued    TaskEventType = "human_review_queued"
+	TaskEventHumanReviewCompleted TaskEventType = "human_review_completed"
+	TaskEventReportGenerated      TaskEventType = "report_generated"
+	TaskEventRerunCreated         TaskEventType = "task_rerun_created"
+	TaskEventFailed               TaskEventType = "task_failed"
 )
 
 type RiskLevel string
@@ -218,12 +237,17 @@ type ReviewCheckpoint struct {
 type ReviewListFilter struct {
 	Status       TaskStatus   `json:"status"`
 	ContractType ContractType `json:"contract_type"`
+	RootTaskID   string       `json:"root_task_id"`
 	Query        string       `json:"query"`
 	Limit        int          `json:"limit"`
 }
 
 type ReviewTaskSummary struct {
 	TaskID           string       `json:"task_id"`
+	RootTaskID       string       `json:"root_task_id"`
+	ParentTaskID     string       `json:"parent_task_id,omitempty"`
+	Revision         int          `json:"revision"`
+	Version          int64        `json:"version"`
 	ContractName     string       `json:"contract_name"`
 	ContractType     ContractType `json:"contract_type"`
 	Status           TaskStatus   `json:"status"`
@@ -259,8 +283,20 @@ type ReviewAdminOverview struct {
 	GeneratedAt        time.Time                `json:"generated_at"`
 }
 
+type TaskEvent struct {
+	Type      TaskEventType     `json:"type"`
+	Stage     ReviewStage       `json:"stage"`
+	Message   string            `json:"message"`
+	Metadata  map[string]string `json:"metadata,omitempty"`
+	CreatedAt time.Time         `json:"created_at"`
+}
+
 type ContractReviewTask struct {
 	TaskID           string               `json:"task_id"`
+	RootTaskID       string               `json:"root_task_id"`
+	ParentTaskID     string               `json:"parent_task_id,omitempty"`
+	Revision         int                  `json:"revision"`
+	Version          int64                `json:"version"`
 	CheckpointID     string               `json:"checkpoint_id,omitempty"`
 	ContractName     string               `json:"contract_name"`
 	ContractType     ContractType         `json:"contract_type"`
@@ -277,6 +313,7 @@ type ContractReviewTask struct {
 	Alert            *AlertResult         `json:"alert,omitempty"`
 	HumanDecision    *HumanReviewDecision `json:"human_decision,omitempty"`
 	Report           *ReviewReport        `json:"report,omitempty"`
+	Timeline         []TaskEvent          `json:"timeline,omitempty"`
 	LastError        string               `json:"last_error,omitempty"`
 	CreatedAt        time.Time            `json:"created_at"`
 	UpdatedAt        time.Time            `json:"updated_at"`
@@ -285,6 +322,10 @@ type ContractReviewTask struct {
 func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 	summary := ReviewTaskSummary{
 		TaskID:           t.TaskID,
+		RootTaskID:       t.RootTaskID,
+		ParentTaskID:     t.ParentTaskID,
+		Revision:         t.Revision,
+		Version:          t.Version,
 		ContractName:     t.ContractName,
 		ContractType:     t.ContractType,
 		Status:           t.Status,
@@ -312,16 +353,35 @@ func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 	return summary
 }
 
+func (t *ContractReviewTask) AddEvent(eventType TaskEventType, stage ReviewStage, message string, metadata map[string]string) {
+	event := TaskEvent{
+		Type:      eventType,
+		Stage:     stage,
+		Message:   message,
+		CreatedAt: time.Now(),
+	}
+	if len(metadata) > 0 {
+		cloned := make(map[string]string, len(metadata))
+		for key, value := range metadata {
+			cloned[key] = value
+		}
+		event.Metadata = cloned
+	}
+	t.Timeline = append(t.Timeline, event)
+}
+
 type CreateReviewRequest struct {
-	ContractName string       `json:"contract_name"`
-	ContractType ContractType `json:"contract_type"`
-	Content      string       `json:"content"`
-	FileName     string       `json:"file_name,omitempty"`
-	FileData     []byte       `json:"-"`
+	ContractName   string       `json:"contract_name"`
+	ContractType   ContractType `json:"contract_type"`
+	Content        string       `json:"content"`
+	FileName       string       `json:"file_name,omitempty"`
+	FileData       []byte       `json:"-"`
+	IdempotencyKey string       `json:"idempotency_key,omitempty"`
 }
 
 type ResumeReviewRequest struct {
-	Reviewer string `json:"reviewer"`
-	Action   string `json:"action"`
-	Notes    string `json:"notes"`
+	Reviewer       string `json:"reviewer"`
+	Action         string `json:"action"`
+	Notes          string `json:"notes"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }

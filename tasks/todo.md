@@ -228,6 +228,99 @@
 - Re-ran `gofmt` and `go test ./...`.
 - Verified live list, upsert, delete, and import requests against the running service.
 
+## Admin Auth Plan
+
+- [x] Add a configurable admin bearer token to application config.
+- [x] Implement bearer-token middleware for admin routes.
+- [x] Keep public review routes unchanged for now.
+- [x] Add focused middleware tests and run full verification.
+- [x] Verify live behavior for protected admin routes and unprotected review routes.
+
+## Admin Auth Review
+
+- Added `AEGIS_ADMIN_BEARER_TOKEN` to configuration.
+- Added bearer-token middleware in `internal/transport/http/auth.go`.
+- Protected `/v1/admin/*` routes while leaving `/v1/reviews*` unchanged.
+- Re-ran `gofmt` and `go test ./...`.
+- Verified that admin requests without a token return 401, admin requests with a valid token succeed, and review creation remains available without a token.
+
+## Timeline Plan
+
+- [x] Add per-task timeline event models in the domain layer.
+- [x] Record audit events across task creation, parsing, rules, specialist review, aggregation, human review, and report generation.
+- [x] Persist timeline data through the existing task stores.
+- [x] Expose a dedicated timeline retrieval endpoint.
+- [x] Add focused timeline tests and run full verification.
+
+## Timeline Review
+
+- Added task event models and timeline storage to the review task aggregate.
+- Recorded timeline events across the core workflow and human review completion path.
+- Extended the memory store clone logic to preserve timeline data.
+- Exposed `GET /v1/reviews/{taskID}/timeline`.
+- Re-ran `gofmt` and `go test ./...`, and verified the live timeline endpoint returns the expected stage events.
+
+## Versioning Plan
+
+- [x] Add root task, parent task, and revision fields to review tasks and task summaries.
+- [x] Add rerun support that creates a new task version from an existing review source.
+- [x] Add version listing support based on shared root task lineage.
+- [x] Expose rerun and versions endpoints on the review API.
+- [x] Add focused tests and run full verification.
+
+## Versioning Review
+
+- Added `root_task_id`, `parent_task_id`, and `revision` to review tasks and summaries.
+- Added `POST /v1/reviews/{taskID}/rerun` to create a new review version from an existing task.
+- Added `GET /v1/reviews/{taskID}/versions` to list the version lineage for a task family.
+- Added timeline support for rerun creation events.
+- Re-ran `gofmt` and `go test ./...`, and verified live rerun plus version listing requests.
+
+## Concurrency Guard Plan
+
+- [x] Add a task version field for optimistic concurrency control.
+- [x] Enforce stale-write protection in both memory and PostgreSQL task stores.
+- [x] Surface task version conflicts as HTTP 409 responses.
+- [x] Add focused stale-version tests and run full verification.
+
+## Concurrency Guard Review
+
+- Added `version` to review tasks and task summaries.
+- Updated the memory task store to reject stale writes and increment versions on successful saves.
+- Updated the PostgreSQL task store to persist and check task version during updates.
+- Mapped task version conflicts to HTTP 409 for caller-friendly conflict handling.
+- Re-ran `gofmt` and `go test ./...`, including the dedicated memory stale-version test.
+
+## Reentry Guard Plan
+
+- [x] Block rerun for tasks that are still pending or waiting for human review.
+- [x] Block resume for tasks that are already completed or failed.
+- [x] Surface these state conflicts as clear HTTP 409 responses.
+- [x] Add focused service tests and run full verification.
+
+## Reentry Guard Review
+
+- Added `ErrRerunBlocked` and `ErrTaskAlreadyFinalized`.
+- Updated the review service to reject rerun on active tasks and reject resume on finalized tasks.
+- Mapped these cases to caller-friendly HTTP 409 responses.
+- Re-ran `gofmt` and `go test ./...`, including focused service tests for the new guards.
+
+## Idempotency Key Plan
+
+- [x] Add idempotency key support to create and resume request models.
+- [x] Add shared idempotency stores with memory and Redis backends.
+- [x] Wire idempotency handling into create, rerun, and resume mutations.
+- [x] Forward `Idempotency-Key` from HTTP requests to service mutations.
+- [x] Add focused tests and run full verification.
+
+## Idempotency Key Review
+
+- Added `AEGIS_IDEMPOTENCY_TTL` configuration and shared idempotency store backends for memory and Redis.
+- Added service-level idempotency handling for create, rerun, and resume flows.
+- Forwarded the `Idempotency-Key` header through the HTTP layer for supported write operations.
+- Added focused service tests for idempotent create and rerun behavior.
+- Re-ran `gofmt` and `go test ./...`.
+
 ## Persistence Review
 
 - Added `github.com/jackc/pgx/v5/pgxpool` and `github.com/redis/go-redis/v9`.
@@ -235,3 +328,58 @@
 - Added a Redis checkpoint store in `internal/infrastructure/redis` with URL-based configuration and TTL control.
 - Updated `internal/app` to choose PostgreSQL and Redis when configured, and otherwise fall back to the existing in-memory stores.
 - Re-ran `gofmt`, `go test ./...`, and `go run ./cmd/aegis-api` successfully in memory fallback mode.
+
+## Integration Docs Plan
+
+- [x] Add integration and deployment docs under `docs/06-接入与部署/`.
+- [x] Update the docs index with integration/deployment entries.
+- [x] Add runnable HTTP example scripts under `examples/http/`.
+- [x] Add a sample contract file for upload examples.
+- [x] Verify docs links and example file layout.
+
+## Integration Docs Review
+
+- Added quick start, environment variable, and HTTP API overview docs under `docs/06-接入与部署/`.
+- Updated `docs/README.md` to include the new integration/deployment section.
+- Added runnable curl examples under `examples/http/` and marked shell scripts executable.
+- Added `examples/http/sample.txt` for upload-based demo requests.
+- Verified the docs link graph and confirmed there are no broken internal links.
+
+## Deployment Baseline Plan
+
+- [x] Add `Dockerfile`, `.dockerignore`, and `docker-compose.yml`.
+- [x] Add a local deployment baseline doc under `docs/06-接入与部署/`.
+- [x] Keep the compose setup aligned with the current env var contract.
+- [x] Run static compose validation.
+
+## Deployment Baseline Review
+
+- Added a multi-stage `Dockerfile` for `cmd/aegis-api`.
+- Added `.dockerignore` to reduce build context noise.
+- Added `docker-compose.yml` with `aegis-api`, `postgres`, and `redis`.
+- Added `03-本地部署基线.md` to document local deployment and compose usage.
+- Verified the compose file with `docker compose config`.
+
+## Developer Commands Plan
+
+- [x] Add a `Makefile` with common local development and deployment targets.
+- [x] Document the new command shortcuts in the integration docs.
+- [x] Verify the `Makefile` parses and prints the expected help output.
+
+## Developer Commands Review
+
+- Added `Makefile` targets for run, test, fmt, build, docker-build, compose-up, compose-down, compose-logs, health, and example requests.
+- Updated quick start and deployment docs to reference `make` shortcuts.
+- Verified `make help` output locally.
+
+## README Plan
+
+- [x] Add a high-signal root README for first-time collaborators.
+- [x] Link the README to the docs index, quick start, deployment docs, and example requests.
+- [x] Verify the README exists and reflects the current service surface.
+
+## README Review
+
+- Added a repository landing page at `README.md`.
+- Summarized the current service capabilities, startup paths, docs, and examples.
+- Verified the README file exists and references the current documentation set.

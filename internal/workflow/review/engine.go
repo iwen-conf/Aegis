@@ -111,6 +111,10 @@ func (e *Engine) Resume(ctx context.Context, task *domain.ContractReviewTask, de
 	task.Status = domain.TaskStatusCompleted
 	task.CurrentStage = domain.StageReport
 	task.NeedsHumanReview = false
+	task.AddEvent(domain.TaskEventHumanReviewCompleted, domain.StageHumanReview, "人工复核已完成。", map[string]string{
+		"action":   decision.Action,
+		"reviewer": decision.Reviewer,
+	})
 
 	if action == "rejected" || action == "needs_changes" {
 		task.RiskItems = append(task.RiskItems, domain.RiskItem{
@@ -229,6 +233,10 @@ func (e *Engine) parseNode(ctx context.Context, payload map[string]any) (map[str
 	task.ContractType = parseResult.ContractType
 	task.OriginalText = parseResult.OriginalText
 	task.Blocks = parseResult.Blocks
+	task.AddEvent(domain.TaskEventParseCompleted, domain.StageParse, "合同文本解析完成。", map[string]string{
+		"contract_type": string(task.ContractType),
+		"block_count":   fmt.Sprintf("%d", len(task.Blocks)),
+	})
 	task.UpdatedAt = time.Now()
 	return map[string]any{
 		payloadTaskKey: task,
@@ -252,6 +260,10 @@ func (e *Engine) rulesNode(ctx context.Context, payload map[string]any) (map[str
 	task.RiskItems = append(task.RiskItems, result.RiskItems...)
 	task.PendingQuestions = append(task.PendingQuestions, result.PendingQuestions...)
 	task.NeedsHumanReview = result.NeedsHumanReview
+	task.AddEvent(domain.TaskEventRulesEvaluated, domain.StageRules, "确定性规则校验完成。", map[string]string{
+		"rule_hits":         fmt.Sprintf("%d", len(task.RuleHits)),
+		"validation_errors": fmt.Sprintf("%d", len(task.ValidationErrors)),
+	})
 	task.UpdatedAt = time.Now()
 	return map[string]any{
 		payloadTaskKey: task,
@@ -269,6 +281,10 @@ func (e *Engine) specialistNode(agent domain.SpecialistAgent) compose.InvokeWOOp
 		if err != nil {
 			return nil, err
 		}
+		task.AddEvent(domain.TaskEventSpecialistCompleted, domain.StageSpecialist, "专家审查已完成。", map[string]string{
+			"agent":      string(agent),
+			"risk_items": fmt.Sprintf("%d", len(finding.RiskItems)),
+		})
 
 		return map[string]any{
 			specialistPayloadKey(agent): finding,
@@ -296,6 +312,10 @@ func (e *Engine) aggregateNode(_ context.Context, payload map[string]any) (map[s
 	}
 
 	task.NeedsHumanReview = task.NeedsHumanReview || requiresHumanReview(task.RiskItems)
+	task.AddEvent(domain.TaskEventAggregateCompleted, domain.StageAggregate, "聚合与仲裁完成。", map[string]string{
+		"needs_human_review": fmt.Sprintf("%t", task.NeedsHumanReview),
+		"risk_items":         fmt.Sprintf("%d", len(task.RiskItems)),
+	})
 	task.UpdatedAt = time.Now()
 	return map[string]any{
 		payloadTaskKey: task,
@@ -329,6 +349,9 @@ func (e *Engine) notifyNode(ctx context.Context, payload map[string]any) (map[st
 	} else {
 		task.Alert = alertResult
 	}
+	task.AddEvent(domain.TaskEventHumanReviewQueued, domain.StageHumanReview, "任务已进入人工复核队列。", map[string]string{
+		"checkpoint_id": task.CheckpointID,
+	})
 
 	if _, err := e.finalizeReport(ctx, task); err != nil {
 		return nil, err
@@ -365,6 +388,12 @@ func (e *Engine) finalizeReport(ctx context.Context, task *domain.ContractReview
 	if !task.NeedsHumanReview {
 		task.Status = domain.TaskStatusCompleted
 	}
+	task.AddEvent(domain.TaskEventReportGenerated, domain.StageReport, "审查报告已生成。", map[string]string{
+		"status":       string(task.Status),
+		"high_count":   fmt.Sprintf("%d", report.Counts.High),
+		"medium_count": fmt.Sprintf("%d", report.Counts.Medium),
+		"low_count":    fmt.Sprintf("%d", report.Counts.Low),
+	})
 	task.UpdatedAt = time.Now()
 	return task, nil
 }

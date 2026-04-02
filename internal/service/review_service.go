@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,13 +23,15 @@ type ReviewWorkflow interface {
 type ReviewService struct {
 	workflow       ReviewWorkflow
 	tasks          ports.TaskStore
+	idempotency    ports.IdempotencyStore
 	reportRenderer ports.ReportRenderer
 }
 
-func NewReviewService(workflow ReviewWorkflow, tasks ports.TaskStore, reportRenderer ports.ReportRenderer) *ReviewService {
+func NewReviewService(workflow ReviewWorkflow, tasks ports.TaskStore, idempotency ports.IdempotencyStore, reportRenderer ports.ReportRenderer) *ReviewService {
 	return &ReviewService{
 		workflow:       workflow,
 		tasks:          tasks,
+		idempotency:    idempotency,
 		reportRenderer: reportRenderer,
 	}
 }
@@ -54,6 +57,8 @@ func (s *ReviewService) CreateReview(ctx context.Context, request domain.CreateR
 	now := time.Now()
 	task := &domain.ContractReviewTask{
 		TaskID:       newTaskID(),
+		RootTaskID:   "",
+		Revision:     1,
 		ContractName: strings.TrimSpace(request.ContractName),
 		ContractType: request.ContractType,
 		Status:       domain.TaskStatusPending,
@@ -61,16 +66,102 @@ func (s *ReviewService) CreateReview(ctx context.Context, request domain.CreateR
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
+	task.RootTaskID = task.TaskID
+	task.AddEvent(domain.TaskEventCreated, domain.StageIngest, "审查任务已创建，等待开始处理。", map[string]string{
+		"contract_name": task.ContractName,
+		"contract_type": string(task.ContractType),
+	})
+
+	if existing, ok, err := s.lookupIdempotentTask(ctx, "create_review", request.IdempotencyKey); err != nil {
+		return nil, err
+	} else if ok {
+		return existing, nil
+	}
 
 	if err := s.workflow.Execute(ctx, task, sourceName, content); err != nil {
+		task.AddEvent(domain.TaskEventFailed, task.CurrentStage, "任务执行失败。", map[string]string{
+			"error": err.Error(),
+		})
+		_ = s.tasks.Save(ctx, task)
 		return nil, err
 	}
 
-	return s.tasks.Get(ctx, task.TaskID)
+	result, err := s.tasks.Get(ctx, task.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.persistIdempotentTask(ctx, "create_review", request.IdempotencyKey, result.TaskID)
+	return result, nil
+}
+
+func (s *ReviewService) RerunReview(ctx context.Context, taskID, idempotencyKey string) (*domain.ContractReviewTask, error) {
+	if existing, ok, err := s.lookupIdempotentTask(ctx, "rerun_review:"+taskID, idempotencyKey); err != nil {
+		return nil, err
+	} else if ok {
+		return existing, nil
+	}
+
+	original, err := s.tasks.Get(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if original.Status == domain.TaskStatusAwaitingHumanReview || original.Status == domain.TaskStatusPending {
+		return nil, domain.ErrRerunBlocked
+	}
+	if strings.TrimSpace(original.OriginalText) == "" {
+		return nil, domain.ErrReviewSourceMissing
+	}
+
+	now := time.Now()
+	rootTaskID := original.RootTaskID
+	if strings.TrimSpace(rootTaskID) == "" {
+		rootTaskID = original.TaskID
+	}
+
+	task := &domain.ContractReviewTask{
+		TaskID:       newTaskID(),
+		RootTaskID:   rootTaskID,
+		ParentTaskID: original.TaskID,
+		Revision:     max(original.Revision+1, 2),
+		ContractName: original.ContractName,
+		ContractType: original.ContractType,
+		Status:       domain.TaskStatusPending,
+		CurrentStage: domain.StageIngest,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	task.AddEvent(domain.TaskEventRerunCreated, domain.StageIngest, "已基于历史任务创建新的审查版本。", map[string]string{
+		"source_task_id": original.TaskID,
+		"root_task_id":   rootTaskID,
+		"revision":       strconv.Itoa(task.Revision),
+	})
+
+	if err := s.workflow.Execute(ctx, task, original.ContractName+".txt", []byte(original.OriginalText)); err != nil {
+		task.AddEvent(domain.TaskEventFailed, task.CurrentStage, "重跑任务执行失败。", map[string]string{
+			"error": err.Error(),
+		})
+		_ = s.tasks.Save(ctx, task)
+		return nil, err
+	}
+
+	result, err := s.tasks.Get(ctx, task.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.persistIdempotentTask(ctx, "rerun_review:"+taskID, idempotencyKey, result.TaskID)
+	return result, nil
 }
 
 func (s *ReviewService) GetReview(ctx context.Context, taskID string) (*domain.ContractReviewTask, error) {
 	return s.tasks.Get(ctx, taskID)
+}
+
+func (s *ReviewService) GetTimeline(ctx context.Context, taskID string) ([]domain.TaskEvent, error) {
+	task, err := s.tasks.Get(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return append([]domain.TaskEvent(nil), task.Timeline...), nil
 }
 
 func (s *ReviewService) GetReport(ctx context.Context, taskID string) (*domain.ReviewReport, error) {
@@ -163,6 +254,34 @@ func (s *ReviewService) ListHumanReviewQueue(ctx context.Context, limit int) ([]
 	})
 }
 
+func (s *ReviewService) ListReviewVersions(ctx context.Context, taskID string) ([]domain.ReviewTaskSummary, error) {
+	task, err := s.tasks.Get(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	rootTaskID := task.RootTaskID
+	if strings.TrimSpace(rootTaskID) == "" {
+		rootTaskID = task.TaskID
+	}
+
+	items, err := s.tasks.List(ctx, domain.ReviewListFilter{
+		RootTaskID: rootTaskID,
+		Limit:      500,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].Revision == items[j].Revision {
+			return items[i].CreatedAt.Before(items[j].CreatedAt)
+		}
+		return items[i].Revision < items[j].Revision
+	})
+
+	return items, nil
+}
+
 func (s *ReviewService) ExportReport(ctx context.Context, taskID string, format domain.ReportFormat) (*domain.ReviewReportExport, error) {
 	task, err := s.tasks.Get(ctx, taskID)
 	if err != nil {
@@ -205,9 +324,18 @@ func (s *ReviewService) ExportReport(ctx context.Context, taskID string, format 
 }
 
 func (s *ReviewService) ResumeReview(ctx context.Context, taskID string, request domain.ResumeReviewRequest) (*domain.ContractReviewTask, error) {
+	if existing, ok, err := s.lookupIdempotentTask(ctx, "resume_review:"+taskID, request.IdempotencyKey); err != nil {
+		return nil, err
+	} else if ok {
+		return existing, nil
+	}
+
 	task, err := s.tasks.Get(ctx, taskID)
 	if err != nil {
 		return nil, err
+	}
+	if task.Status == domain.TaskStatusCompleted || task.Status == domain.TaskStatusFailed {
+		return nil, domain.ErrTaskAlreadyFinalized
 	}
 
 	decision := domain.HumanReviewDecision{
@@ -224,7 +352,12 @@ func (s *ReviewService) ResumeReview(ctx context.Context, taskID string, request
 		return nil, err
 	}
 
-	return s.tasks.Get(ctx, taskID)
+	result, err := s.tasks.Get(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.persistIdempotentTask(ctx, "resume_review:"+taskID, request.IdempotencyKey, result.TaskID)
+	return result, nil
 }
 
 func newTaskID() string {
@@ -233,6 +366,13 @@ func newTaskID() string {
 		return "review_task"
 	}
 	return "review_" + hex.EncodeToString(buffer)
+}
+
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func normalizeReviewListFilter(filter domain.ReviewListFilter) domain.ReviewListFilter {
@@ -244,4 +384,29 @@ func normalizeReviewListFilter(filter domain.ReviewListFilter) domain.ReviewList
 	}
 	filter.Query = strings.TrimSpace(filter.Query)
 	return filter
+}
+
+func (s *ReviewService) lookupIdempotentTask(ctx context.Context, scope, key string) (*domain.ContractReviewTask, bool, error) {
+	if strings.TrimSpace(key) == "" || s.idempotency == nil {
+		return nil, false, nil
+	}
+	taskID, ok, err := s.idempotency.Get(ctx, scope, key)
+	if err != nil {
+		return nil, false, err
+	}
+	if !ok {
+		return nil, false, nil
+	}
+	task, err := s.tasks.Get(ctx, taskID)
+	if err != nil {
+		return nil, false, nil
+	}
+	return task, true, nil
+}
+
+func (s *ReviewService) persistIdempotentTask(ctx context.Context, scope, key, taskID string) error {
+	if strings.TrimSpace(key) == "" || s.idempotency == nil {
+		return nil
+	}
+	return s.idempotency.Save(ctx, scope, key, taskID)
 }

@@ -48,6 +48,21 @@ func buildCheckpointStore(ctx context.Context, cfg Config, logger *observability
 	return store, store.Close, nil
 }
 
+func buildIdempotencyStore(ctx context.Context, cfg Config, logger *observability.Logger) (ports.IdempotencyStore, closeFunc, error) {
+	if cfg.RedisURL == "" {
+		logger.Info("storage.idempotency_store", "backend", "memory")
+		return memory.NewIdempotencyStore(), func() error { return nil }, nil
+	}
+
+	store, err := redisstore.NewIdempotencyStore(ctx, cfg.RedisURL, cfg.IdempotencyTTL)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	logger.Info("storage.idempotency_store", "backend", "redis", "ttl", cfg.IdempotencyTTL.String())
+	return store, store.Close, nil
+}
+
 func buildAlertDispatcher(ctx context.Context, cfg Config, logger *observability.Logger) (ports.AlertDispatcher, closeFunc, error) {
 	if cfg.AlertWebhookURL == "" {
 		logger.Info("alert.dispatcher", "backend", "memory")

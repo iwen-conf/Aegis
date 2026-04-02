@@ -23,7 +23,22 @@ func NewTaskStore() *TaskStore {
 func (s *TaskStore) Save(_ context.Context, task *domain.ContractReviewTask) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.tasks[task.TaskID] = cloneTask(task)
+
+	existing, ok := s.tasks[task.TaskID]
+	if !ok {
+		task.Version = 1
+		s.tasks[task.TaskID] = cloneTask(task)
+		return nil
+	}
+
+	if task.Version != existing.Version {
+		return domain.ErrTaskVersionConflict
+	}
+
+	cloned := cloneTask(task)
+	cloned.Version++
+	task.Version = cloned.Version
+	s.tasks[task.TaskID] = cloned
 	return nil
 }
 
@@ -109,6 +124,7 @@ func cloneTask(task *domain.ContractReviewTask) *domain.ContractReviewTask {
 	cloned.PendingQuestions = append([]string(nil), task.PendingQuestions...)
 	cloned.RiskItems = append([]domain.RiskItem(nil), task.RiskItems...)
 	cloned.Findings = append([]domain.SpecialistFinding(nil), task.Findings...)
+	cloned.Timeline = append([]domain.TaskEvent(nil), task.Timeline...)
 	if task.Alert != nil {
 		alert := *task.Alert
 		cloned.Alert = &alert
@@ -153,6 +169,9 @@ func matchesTaskFilter(task *domain.ContractReviewTask, filter domain.ReviewList
 		return false
 	}
 	if filter.ContractType != "" && filter.ContractType != domain.ContractTypeUnknown && task.ContractType != filter.ContractType {
+		return false
+	}
+	if filter.RootTaskID != "" && task.RootTaskID != filter.RootTaskID {
 		return false
 	}
 	if filter.Query == "" {

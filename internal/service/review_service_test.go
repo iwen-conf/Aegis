@@ -93,6 +93,34 @@ func TestCreateReviewCompletesForStandardContract(t *testing.T) {
 	}
 }
 
+func TestCreateReviewUsesIdempotencyKey(t *testing.T) {
+	service := newTestReviewService()
+
+	first, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName:   "幂等创建合同",
+		ContractType:   domain.ContractTypeNDA,
+		Content:        "甲方：某科技公司\n乙方：某软件公司\n\n保密协议。",
+		IdempotencyKey: "create-key-001",
+	})
+	if err != nil {
+		t.Fatalf("first CreateReview returned error: %v", err)
+	}
+
+	second, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName:   "幂等创建合同",
+		ContractType:   domain.ContractTypeNDA,
+		Content:        "甲方：某科技公司\n乙方：某软件公司\n\n保密协议。",
+		IdempotencyKey: "create-key-001",
+	})
+	if err != nil {
+		t.Fatalf("second CreateReview returned error: %v", err)
+	}
+
+	if first.TaskID != second.TaskID {
+		t.Fatalf("expected same task id for idempotent create, got %s and %s", first.TaskID, second.TaskID)
+	}
+}
+
 func TestCreateReviewWaitsForHumanReviewWhenHighRiskDetected(t *testing.T) {
 	service := newTestReviewService()
 
@@ -277,6 +305,238 @@ func TestGetReportReturnsReport(t *testing.T) {
 	}
 }
 
+func TestGetTimelineReturnsWorkflowEvents(t *testing.T) {
+	service := newTestReviewService()
+
+	task, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "时间线测试合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+付款方式为一次性全款。
+源码归乙方所有。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	events, err := service.GetTimeline(context.Background(), task.TaskID)
+	if err != nil {
+		t.Fatalf("GetTimeline returned error: %v", err)
+	}
+	if len(events) == 0 {
+		t.Fatal("expected timeline events")
+	}
+
+	foundReport := false
+	for _, event := range events {
+		if event.Type == domain.TaskEventReportGenerated {
+			foundReport = true
+			break
+		}
+	}
+	if !foundReport {
+		t.Fatal("expected report generated event in timeline")
+	}
+}
+
+func TestTimelineIncludesHumanReviewEvent(t *testing.T) {
+	service := newTestReviewService()
+
+	task, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "人工复核时间线合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+付款方式为一次性全款。
+按行业惯例处理验收事项。
+源码归乙方所有。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	events, err := service.GetTimeline(context.Background(), task.TaskID)
+	if err != nil {
+		t.Fatalf("GetTimeline returned error: %v", err)
+	}
+
+	foundHumanQueue := false
+	for _, event := range events {
+		if event.Type == domain.TaskEventHumanReviewQueued {
+			foundHumanQueue = true
+			break
+		}
+	}
+	if !foundHumanQueue {
+		t.Fatal("expected human review queued event in timeline")
+	}
+}
+
+func TestRerunReviewCreatesNewVersion(t *testing.T) {
+	service := newTestReviewService()
+
+	original, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "重跑测试合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+项目交付包括源码、文档和部署说明。
+验收期为10个工作日。
+付款安排为首付款、里程碑付款和尾款。
+开具增值税专用发票。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	rerun, err := service.RerunReview(context.Background(), original.TaskID, "")
+	if err != nil {
+		t.Fatalf("RerunReview returned error: %v", err)
+	}
+
+	if rerun.TaskID == original.TaskID {
+		t.Fatal("expected rerun to create a new task id")
+	}
+	if rerun.RootTaskID != original.RootTaskID {
+		t.Fatalf("expected same root task id, got %s and %s", rerun.RootTaskID, original.RootTaskID)
+	}
+	if rerun.ParentTaskID != original.TaskID {
+		t.Fatalf("expected parent task id %s, got %s", original.TaskID, rerun.ParentTaskID)
+	}
+	if rerun.Revision != original.Revision+1 {
+		t.Fatalf("expected revision %d, got %d", original.Revision+1, rerun.Revision)
+	}
+}
+
+func TestListReviewVersionsReturnsLineage(t *testing.T) {
+	service := newTestReviewService()
+
+	original, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "版本链测试合同",
+		ContractType: domain.ContractTypeNDA,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+保密协议。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	_, err = service.RerunReview(context.Background(), original.TaskID, "")
+	if err != nil {
+		t.Fatalf("RerunReview returned error: %v", err)
+	}
+
+	items, err := service.ListReviewVersions(context.Background(), original.TaskID)
+	if err != nil {
+		t.Fatalf("ListReviewVersions returned error: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected two versions, got %d", len(items))
+	}
+	if items[0].Revision != 1 || items[1].Revision != 2 {
+		t.Fatalf("expected revisions [1 2], got [%d %d]", items[0].Revision, items[1].Revision)
+	}
+}
+
+func TestRerunReviewBlockedWhileHumanReviewPending(t *testing.T) {
+	service := newTestReviewService()
+
+	task, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "待复核阻断合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+付款方式为一次性全款。
+源码归乙方所有。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	if _, err := service.RerunReview(context.Background(), task.TaskID, ""); err != domain.ErrRerunBlocked {
+		t.Fatalf("expected ErrRerunBlocked, got %v", err)
+	}
+}
+
+func TestRerunReviewUsesIdempotencyKey(t *testing.T) {
+	service := newTestReviewService()
+
+	original, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "可重跑完成合同",
+		ContractType: domain.ContractTypeNDA,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+保密协议。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	first, err := service.RerunReview(context.Background(), original.TaskID, "rerun-key-001")
+	if err != nil {
+		t.Fatalf("first RerunReview returned error: %v", err)
+	}
+
+	second, err := service.RerunReview(context.Background(), original.TaskID, "rerun-key-001")
+	if err != nil {
+		t.Fatalf("second RerunReview returned error: %v", err)
+	}
+
+	if first.TaskID != second.TaskID {
+		t.Fatalf("expected same rerun task id for idempotent rerun, got %s and %s", first.TaskID, second.TaskID)
+	}
+}
+
+func TestResumeReviewBlockedAfterCompletion(t *testing.T) {
+	service := newTestReviewService()
+
+	task, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "已完成阻断合同",
+		ContractType: domain.ContractTypeNDA,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+保密协议。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	if task.Status != domain.TaskStatusCompleted {
+		t.Fatalf("expected completed task, got %s", task.Status)
+	}
+
+	if _, err := service.ResumeReview(context.Background(), task.TaskID, domain.ResumeReviewRequest{
+		Reviewer: "法务负责人",
+		Action:   "approved",
+		Notes:    "重复提交",
+	}); err != domain.ErrTaskAlreadyFinalized {
+		t.Fatalf("expected ErrTaskAlreadyFinalized, got %v", err)
+	}
+}
+
 func TestGetAdminOverviewReturnsStats(t *testing.T) {
 	service := newTestReviewService()
 
@@ -380,6 +640,7 @@ func TestListHumanReviewQueueReturnsOnlyPendingHumanTasks(t *testing.T) {
 func newTestReviewService() *ReviewService {
 	taskStore := memory.NewTaskStore()
 	checkpointStore := memory.NewCheckpointStore()
+	idempotencyStore := memory.NewIdempotencyStore()
 	knowledgeLibrary := retriever.NewLibrary()
 	specialistReviewer := rulebasedmodel.NewReviewer(knowledgeLibrary, knowledgeLibrary)
 
@@ -396,5 +657,5 @@ func newTestReviewService() *ReviewService {
 		panic(err)
 	}
 
-	return NewReviewService(engine, taskStore, reporter.NewBuilder())
+	return NewReviewService(engine, taskStore, idempotencyStore, reporter.NewBuilder())
 }

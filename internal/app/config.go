@@ -8,6 +8,7 @@ import (
 
 const defaultHTTPAddr = ":8080"
 const defaultCheckpointTTL = 24 * time.Hour
+const defaultIdempotencyTTL = 24 * time.Hour
 const defaultAlertLockTTL = 12 * time.Hour
 const defaultLLMProvider = "rulebased"
 const defaultLLMBaseURL = "https://api.openai.com/v1"
@@ -21,6 +22,7 @@ type Config struct {
 	PostgresAutoMigrate bool
 	RedisURL            string
 	RedisCheckpointTTL  time.Duration
+	IdempotencyTTL      time.Duration
 	AlertWebhookURL     string
 	AlertLockTTL        time.Duration
 	LLMProvider         string
@@ -50,6 +52,13 @@ func LoadConfig() Config {
 	if raw := os.Getenv("AEGIS_REDIS_CHECKPOINT_TTL"); raw != "" {
 		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
 			checkpointTTL = parsed
+		}
+	}
+
+	idempotencyTTL := defaultIdempotencyTTL
+	if raw := os.Getenv("AEGIS_IDEMPOTENCY_TTL"); raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+			idempotencyTTL = parsed
 		}
 	}
 
@@ -93,6 +102,7 @@ func LoadConfig() Config {
 		PostgresAutoMigrate: autoMigrate,
 		RedisURL:            os.Getenv("AEGIS_REDIS_URL"),
 		RedisCheckpointTTL:  checkpointTTL,
+		IdempotencyTTL:      idempotencyTTL,
 		AlertWebhookURL:     os.Getenv("AEGIS_ALERT_WEBHOOK_URL"),
 		AlertLockTTL:        alertLockTTL,
 		LLMProvider:         llmProvider,

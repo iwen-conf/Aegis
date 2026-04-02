@@ -31,8 +31,15 @@ func New() (*Application, error) {
 		return nil, err
 	}
 
+	idempotencyStore, closeIdempotencyStore, err := buildIdempotencyStore(context.Background(), cfg, logger)
+	if err != nil {
+		_ = closeTaskStore()
+		return nil, err
+	}
+
 	checkpointStore, closeCheckpointStore, err := buildCheckpointStore(context.Background(), cfg, logger)
 	if err != nil {
+		_ = closeIdempotencyStore()
 		_ = closeTaskStore()
 		return nil, err
 	}
@@ -40,6 +47,7 @@ func New() (*Application, error) {
 	alertDispatcher, closeAlertDispatcher, err := buildAlertDispatcher(context.Background(), cfg, logger)
 	if err != nil {
 		_ = closeCheckpointStore()
+		_ = closeIdempotencyStore()
 		_ = closeTaskStore()
 		return nil, err
 	}
@@ -48,6 +56,7 @@ func New() (*Application, error) {
 	if err != nil {
 		_ = closeAlertDispatcher()
 		_ = closeCheckpointStore()
+		_ = closeIdempotencyStore()
 		_ = closeTaskStore()
 		return nil, err
 	}
@@ -57,6 +66,7 @@ func New() (*Application, error) {
 		_ = closeRetriever()
 		_ = closeAlertDispatcher()
 		_ = closeCheckpointStore()
+		_ = closeIdempotencyStore()
 		_ = closeTaskStore()
 		return nil, err
 	}
@@ -75,11 +85,12 @@ func New() (*Application, error) {
 		_ = closeRetriever()
 		_ = closeAlertDispatcher()
 		_ = closeCheckpointStore()
+		_ = closeIdempotencyStore()
 		_ = closeTaskStore()
 		return nil, err
 	}
 
-	reviewService := service.NewReviewService(reviewEngine, taskStore, reportBuilder)
+	reviewService := service.NewReviewService(reviewEngine, taskStore, idempotencyStore, reportBuilder)
 	knowledgeService := service.NewKnowledgeService(knowledgeStore)
 	handler := httptransport.NewHandler(logger, reviewService, knowledgeService, httptransport.AuthConfig{
 		AdminBearerToken: cfg.AdminBearerToken,
@@ -99,6 +110,7 @@ func New() (*Application, error) {
 			closeRetriever,
 			closeAlertDispatcher,
 			closeCheckpointStore,
+			closeIdempotencyStore,
 			closeTaskStore,
 		},
 	}, nil
