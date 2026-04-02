@@ -1,2 +1,59 @@
+# macOS / filesystem
 .DS_Store
+
+# Local agent tooling
 .ace-tool/
+
+# Editor / IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment / local configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.local
+config/local.*
+config/*.local.*
+
+# Go build / test artifacts
+bin/
+dist/
+build/
+coverage.out
+coverage.html
+*.coverprofile
+*.test
+*.prof
+*.pprof
+
+# Runtime caches / temporary files
+.cache/
+tmp/
+temp/
+runtime/
+var/
+logs/
+log/
+artifacts/
+
+# Contract review local data
+uploads/
+storage/uploads/
+storage/contracts/
+storage/reports/
+reports/generated/
+runtime/checkpoints/
+runtime/resume/
+runtime/tasks/
+runtime/audit/
+runtime/traces/
+
+# Local infrastructure data
+data/postgres/
+data/redis/
+data/qdrant/
+data/milvus/

@@ -1,6 +1,6 @@
-# Documentation Reorganization
+# Aegis Delivery
 
-## Plan
+## Documentation Review
 
 - [x] Inspect the existing `docs/` source and extract its section structure.
 - [x] Create a layered documentation tree for product, architecture, and engineering topics.
@@ -22,3 +22,23 @@
 - Removed the stray `.DS_Store` file from `docs/`.
 - Added Workflow mapping rules, ReAct versus Host Multi-Agent selection guidance, ADK checkpoint/resume notes, and a Workflow-oriented implementation skeleton.
 - Added a recommended Go package layout and a phased implementation roadmap to bridge from documentation to repository scaffolding.
+
+## MVP Plan
+
+- [x] Initialize the Go module and create the baseline project directories.
+- [x] Add base configuration, logging, and application bootstrap code.
+- [x] Implement core domain models and ports for review tasks, risk items, reports, and checkpoints.
+- [x] Implement in-memory infrastructure for task state and checkpoint storage.
+- [x] Implement deterministic parser, rule evaluator, specialist review, aggregator, notifier, and reporter components.
+- [x] Wire the initial review workflow service and expose HTTP endpoints for health, create review, query review, and resume review.
+- [x] Format the codebase and run `go test ./...`.
+
+## MVP Review
+
+- Added a runnable Go service entrypoint under `cmd/aegis-api` with app bootstrap, config loading, and structured logging.
+- Added the initial domain model, ports, in-memory task store, checkpoint store, and a deterministic review workflow.
+- Added customer-facing HTTP endpoints for health, create review, query review, and resume review.
+- Added placeholder package scaffolding for future `flow`, `adk`, `workflow/branch`, and `workflow/mapping` integration.
+- Ran `gofmt -w $(find cmd internal -name '*.go' | sort)`.
+- Ran `go test ./...` successfully.
+- Verified live behavior with `go run ./cmd/aegis-api`, `GET /healthz`, `POST /v1/reviews`, and `POST /v1/reviews/{task_id}/resume`.
