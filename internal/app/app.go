@@ -30,7 +30,7 @@ func New() (*Application, error) {
 	taskStore := memory.NewTaskStore()
 	checkpointStore := memory.NewCheckpointStore()
 
-	reviewEngine := reviewworkflow.NewEngine(
+	reviewEngine, err := reviewworkflow.NewEngine(
 		parser.NewTextParser(),
 		rules.NewEvaluator(),
 		rules.NewSpecialistReviewer(),
@@ -39,6 +39,9 @@ func New() (*Application, error) {
 		taskStore,
 		checkpointStore,
 	)
+	if err != nil {
+		return nil, err
+	}
 
 	reviewService := service.NewReviewService(reviewEngine, taskStore)
 	handler := httptransport.NewHandler(logger, reviewService)

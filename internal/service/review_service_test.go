@@ -70,6 +70,9 @@ func TestCreateReviewWaitsForHumanReviewWhenHighRiskDetected(t *testing.T) {
 	if task.Alert == nil {
 		t.Fatal("expected alert result to be created")
 	}
+	if len(task.Findings) != 3 {
+		t.Fatalf("expected three specialist findings after fan-out/fan-in, got %d", len(task.Findings))
+	}
 }
 
 func TestResumeReviewCompletesTask(t *testing.T) {
@@ -114,7 +117,7 @@ func newTestReviewService() *ReviewService {
 	taskStore := memory.NewTaskStore()
 	checkpointStore := memory.NewCheckpointStore()
 
-	engine := reviewworkflow.NewEngine(
+	engine, err := reviewworkflow.NewEngine(
 		parser.NewTextParser(),
 		rules.NewEvaluator(),
 		rules.NewSpecialistReviewer(),
@@ -123,6 +126,9 @@ func newTestReviewService() *ReviewService {
 		taskStore,
 		checkpointStore,
 	)
+	if err != nil {
+		panic(err)
+	}
 
 	return NewReviewService(engine, taskStore)
 }

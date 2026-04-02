@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudwego/eino/compose"
+
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/ports"
 )
@@ -20,7 +22,15 @@ type Engine struct {
 	reporter        ports.Reporter
 	taskStore       ports.TaskStore
 	checkpointStore ports.CheckpointStore
+	graph           compose.Runnable[map[string]any, map[string]any]
 }
+
+const (
+	payloadTaskKey     = "task"
+	payloadLegalKey    = "legal"
+	payloadFinanceKey  = "finance"
+	payloadBusinessKey = "business"
+)
 
 func NewEngine(
 	parser ports.DocumentParser,
@@ -30,8 +40,8 @@ func NewEngine(
 	reporter ports.Reporter,
 	taskStore ports.TaskStore,
 	checkpointStore ports.CheckpointStore,
-) *Engine {
-	return &Engine{
+) (*Engine, error) {
+	engine := &Engine{
 		parser:          parser,
 		rules:           rules,
 		reviewer:        reviewer,
@@ -40,14 +50,25 @@ func NewEngine(
 		taskStore:       taskStore,
 		checkpointStore: checkpointStore,
 	}
+
+	graph, err := engine.buildGraph(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	engine.graph = graph
+
+	return engine, nil
 }
 
 func (e *Engine) Execute(ctx context.Context, task *domain.ContractReviewTask, content string) error {
 	task.Status = domain.TaskStatusPending
-	task.CurrentStage = domain.StageParse
+	task.CurrentStage = domain.StageIngest
+	task.OriginalText = content
 	task.UpdatedAt = time.Now()
 
-	parseResult, err := e.parser.Parse(ctx, []byte(content), task.ContractName, task.ContractType)
+	output, err := e.graph.Invoke(ctx, map[string]any{
+		payloadTaskKey: task,
+	})
 	if err != nil {
 		task.Status = domain.TaskStatusFailed
 		task.LastError = err.Error()
@@ -56,12 +77,7 @@ func (e *Engine) Execute(ctx context.Context, task *domain.ContractReviewTask, c
 		return err
 	}
 
-	task.ContractType = parseResult.ContractType
-	task.OriginalText = parseResult.OriginalText
-	task.Blocks = parseResult.Blocks
-
-	task.CurrentStage = domain.StageRules
-	ruleResult, err := e.rules.Evaluate(ctx, task)
+	updatedTask, err := taskFromPayload(output)
 	if err != nil {
 		task.Status = domain.TaskStatusFailed
 		task.LastError = err.Error()
@@ -70,74 +86,7 @@ func (e *Engine) Execute(ctx context.Context, task *domain.ContractReviewTask, c
 		return err
 	}
 
-	task.ValidationErrors = append(task.ValidationErrors, ruleResult.ValidationErrors...)
-	task.RuleHits = append(task.RuleHits, ruleResult.RuleHits...)
-	task.RiskItems = append(task.RiskItems, ruleResult.RiskItems...)
-	task.PendingQuestions = append(task.PendingQuestions, ruleResult.PendingQuestions...)
-	task.NeedsHumanReview = ruleResult.NeedsHumanReview
-
-	task.CurrentStage = domain.StageSpecialist
-	for _, agent := range []domain.SpecialistAgent{
-		domain.SpecialistAgentLegal,
-		domain.SpecialistAgentFinance,
-		domain.SpecialistAgentBiz,
-	} {
-		finding, reviewErr := e.reviewer.Review(ctx, task, agent)
-		if reviewErr != nil {
-			task.Status = domain.TaskStatusFailed
-			task.LastError = reviewErr.Error()
-			task.UpdatedAt = time.Now()
-			_ = e.taskStore.Save(ctx, task)
-			return reviewErr
-		}
-		task.Findings = append(task.Findings, finding)
-		task.RiskItems = append(task.RiskItems, finding.RiskItems...)
-	}
-
-	task.CurrentStage = domain.StageAggregate
-	task.NeedsHumanReview = task.NeedsHumanReview || requiresHumanReview(task.RiskItems)
-
-	if task.NeedsHumanReview {
-		task.CurrentStage = domain.StageHumanReview
-		task.Status = domain.TaskStatusAwaitingHumanReview
-		task.CheckpointID = newToken("checkpoint")
-
-		checkpoint := &domain.ReviewCheckpoint{
-			CheckpointID:     task.CheckpointID,
-			TaskID:           task.TaskID,
-			CurrentStage:     task.CurrentStage,
-			PendingQuestions: append([]string(nil), task.PendingQuestions...),
-			CreatedAt:        time.Now(),
-		}
-		if err := e.checkpointStore.Save(ctx, checkpoint); err != nil {
-			return err
-		}
-
-		alertResult, alertErr := e.alerts.SendHumanReviewAlert(ctx, task)
-		if alertErr != nil {
-			task.LastError = alertErr.Error()
-		} else {
-			task.Alert = alertResult
-		}
-	}
-
-	task.CurrentStage = domain.StageReport
-	report, err := e.reporter.Build(ctx, task)
-	if err != nil {
-		task.Status = domain.TaskStatusFailed
-		task.LastError = err.Error()
-		task.UpdatedAt = time.Now()
-		_ = e.taskStore.Save(ctx, task)
-		return err
-	}
-	task.Report = report
-
-	if !task.NeedsHumanReview {
-		task.Status = domain.TaskStatusCompleted
-	}
-	task.UpdatedAt = time.Now()
-
-	return e.taskStore.Save(ctx, task)
+	return e.taskStore.Save(ctx, updatedTask)
 }
 
 func (e *Engine) Resume(ctx context.Context, task *domain.ContractReviewTask, decision domain.HumanReviewDecision) error {
@@ -187,6 +136,228 @@ func (e *Engine) Resume(ctx context.Context, task *domain.ContractReviewTask, de
 	return e.taskStore.Save(ctx, task)
 }
 
+func (e *Engine) buildGraph(ctx context.Context) (compose.Runnable[map[string]any, map[string]any], error) {
+	graph := compose.NewGraph[map[string]any, map[string]any]()
+
+	if err := graph.AddLambdaNode("parse", compose.InvokableLambda(e.parseNode)); err != nil {
+		return nil, err
+	}
+	if err := graph.AddLambdaNode("rules", compose.InvokableLambda(e.rulesNode)); err != nil {
+		return nil, err
+	}
+	if err := graph.AddLambdaNode("legal", compose.InvokableLambda(e.specialistNode(domain.SpecialistAgentLegal))); err != nil {
+		return nil, err
+	}
+	if err := graph.AddLambdaNode("finance", compose.InvokableLambda(e.specialistNode(domain.SpecialistAgentFinance))); err != nil {
+		return nil, err
+	}
+	if err := graph.AddLambdaNode("business", compose.InvokableLambda(e.specialistNode(domain.SpecialistAgentBiz))); err != nil {
+		return nil, err
+	}
+	if err := graph.AddLambdaNode("aggregate", compose.InvokableLambda(e.aggregateNode)); err != nil {
+		return nil, err
+	}
+	if err := graph.AddLambdaNode("notify", compose.InvokableLambda(e.notifyNode)); err != nil {
+		return nil, err
+	}
+	if err := graph.AddLambdaNode("report", compose.InvokableLambda(e.reportNode)); err != nil {
+		return nil, err
+	}
+
+	for _, edge := range [][2]string{
+		{compose.START, "parse"},
+		{"parse", "rules"},
+		{"rules", "legal"},
+		{"rules", "finance"},
+		{"rules", "business"},
+		{"rules", "aggregate"},
+		{"legal", "aggregate"},
+		{"finance", "aggregate"},
+		{"business", "aggregate"},
+		{"report", compose.END},
+		{"notify", compose.END},
+	} {
+		if err := graph.AddEdge(edge[0], edge[1]); err != nil {
+			return nil, err
+		}
+	}
+
+	branch := compose.NewGraphBranch(func(_ context.Context, payload map[string]any) (string, error) {
+		task, err := taskFromPayload(payload)
+		if err != nil {
+			return "", err
+		}
+		if task.NeedsHumanReview {
+			return "notify", nil
+		}
+		return "report", nil
+	}, map[string]bool{
+		"notify": true,
+		"report": true,
+	})
+
+	if err := graph.AddBranch("aggregate", branch); err != nil {
+		return nil, err
+	}
+
+	return graph.Compile(ctx, compose.WithNodeTriggerMode(compose.AllPredecessor))
+}
+
+func (e *Engine) parseNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
+	task, err := taskFromPayload(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	task.CurrentStage = domain.StageParse
+	parseResult, err := e.parser.Parse(ctx, []byte(task.OriginalText), task.ContractName, task.ContractType)
+	if err != nil {
+		return nil, err
+	}
+
+	task.ContractType = parseResult.ContractType
+	task.OriginalText = parseResult.OriginalText
+	task.Blocks = parseResult.Blocks
+	task.UpdatedAt = time.Now()
+	return map[string]any{
+		payloadTaskKey: task,
+	}, nil
+}
+
+func (e *Engine) rulesNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
+	task, err := taskFromPayload(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	task.CurrentStage = domain.StageRules
+	result, err := e.rules.Evaluate(ctx, task)
+	if err != nil {
+		return nil, err
+	}
+
+	task.ValidationErrors = append(task.ValidationErrors, result.ValidationErrors...)
+	task.RuleHits = append(task.RuleHits, result.RuleHits...)
+	task.RiskItems = append(task.RiskItems, result.RiskItems...)
+	task.PendingQuestions = append(task.PendingQuestions, result.PendingQuestions...)
+	task.NeedsHumanReview = result.NeedsHumanReview
+	task.UpdatedAt = time.Now()
+	return map[string]any{
+		payloadTaskKey: task,
+	}, nil
+}
+
+func (e *Engine) specialistNode(agent domain.SpecialistAgent) compose.InvokeWOOpt[map[string]any, map[string]any] {
+	return func(ctx context.Context, payload map[string]any) (map[string]any, error) {
+		task, err := taskFromPayload(payload)
+		if err != nil {
+			return nil, err
+		}
+
+		finding, err := e.reviewer.Review(ctx, task, agent)
+		if err != nil {
+			return nil, err
+		}
+
+		return map[string]any{
+			specialistPayloadKey(agent): finding,
+		}, nil
+	}
+}
+
+func (e *Engine) aggregateNode(_ context.Context, payload map[string]any) (map[string]any, error) {
+	task, err := taskFromPayload(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	task.CurrentStage = domain.StageAggregate
+	task.Findings = task.Findings[:0]
+	task.RiskItems = keepSystemRiskItems(task.RiskItems)
+
+	for _, key := range []string{payloadLegalKey, payloadFinanceKey, payloadBusinessKey} {
+		finding, ok := payload[key].(domain.SpecialistFinding)
+		if !ok {
+			continue
+		}
+		task.Findings = append(task.Findings, finding)
+		task.RiskItems = append(task.RiskItems, finding.RiskItems...)
+	}
+
+	task.NeedsHumanReview = task.NeedsHumanReview || requiresHumanReview(task.RiskItems)
+	task.UpdatedAt = time.Now()
+	return map[string]any{
+		payloadTaskKey: task,
+	}, nil
+}
+
+func (e *Engine) notifyNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
+	task, err := taskFromPayload(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	task.CurrentStage = domain.StageHumanReview
+	task.Status = domain.TaskStatusAwaitingHumanReview
+	task.CheckpointID = newToken("checkpoint")
+
+	checkpoint := &domain.ReviewCheckpoint{
+		CheckpointID:     task.CheckpointID,
+		TaskID:           task.TaskID,
+		CurrentStage:     task.CurrentStage,
+		PendingQuestions: append([]string(nil), task.PendingQuestions...),
+		CreatedAt:        time.Now(),
+	}
+	if err := e.checkpointStore.Save(ctx, checkpoint); err != nil {
+		return nil, err
+	}
+
+	alertResult, err := e.alerts.SendHumanReviewAlert(ctx, task)
+	if err != nil {
+		task.LastError = err.Error()
+	} else {
+		task.Alert = alertResult
+	}
+
+	if _, err := e.finalizeReport(ctx, task); err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		payloadTaskKey: task,
+	}, nil
+}
+
+func (e *Engine) reportNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
+	task, err := taskFromPayload(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := e.finalizeReport(ctx, task); err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		payloadTaskKey: task,
+	}, nil
+}
+
+func (e *Engine) finalizeReport(ctx context.Context, task *domain.ContractReviewTask) (*domain.ContractReviewTask, error) {
+	task.CurrentStage = domain.StageReport
+	report, err := e.reporter.Build(ctx, task)
+	if err != nil {
+		return nil, err
+	}
+
+	task.Report = report
+	if !task.NeedsHumanReview {
+		task.Status = domain.TaskStatusCompleted
+	}
+	task.UpdatedAt = time.Now()
+	return task, nil
+}
+
 func requiresHumanReview(items []domain.RiskItem) bool {
 	for _, item := range items {
 		if item.RiskLevel == domain.RiskLevelHigh {
@@ -212,4 +383,44 @@ func newToken(prefix string) string {
 		return fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
 	}
 	return fmt.Sprintf("%s_%s", prefix, hex.EncodeToString(buffer))
+}
+
+func taskFromPayload(payload map[string]any) (*domain.ContractReviewTask, error) {
+	value, ok := payload[payloadTaskKey]
+	if !ok {
+		return nil, fmt.Errorf("missing payload key %q", payloadTaskKey)
+	}
+
+	task, ok := value.(*domain.ContractReviewTask)
+	if !ok || task == nil {
+		return nil, fmt.Errorf("invalid payload key %q", payloadTaskKey)
+	}
+
+	return task, nil
+}
+
+func specialistPayloadKey(agent domain.SpecialistAgent) string {
+	switch agent {
+	case domain.SpecialistAgentLegal:
+		return payloadLegalKey
+	case domain.SpecialistAgentFinance:
+		return payloadFinanceKey
+	case domain.SpecialistAgentBiz:
+		return payloadBusinessKey
+	default:
+		return string(agent)
+	}
+}
+
+func keepSystemRiskItems(items []domain.RiskItem) []domain.RiskItem {
+	result := make([]domain.RiskItem, 0, len(items))
+	for _, item := range items {
+		if item.SourceAgent == domain.SpecialistAgentLegal ||
+			item.SourceAgent == domain.SpecialistAgentFinance ||
+			item.SourceAgent == domain.SpecialistAgentBiz {
+			continue
+		}
+		result = append(result, item)
+	}
+	return result
 }
