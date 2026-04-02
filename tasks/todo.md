@@ -397,3 +397,15 @@
 - Exposed `/openapi.yaml` and `/openapi/openapi.yaml`.
 - Updated the HTTP integration docs to point to the OpenAPI entrypoints.
 - Re-ran `gofmt`, `go test ./...`, and verified the live spec endpoint.
+
+## Release Notes Plan
+
+- [x] Add a root changelog file for the current milestone.
+- [x] Summarize the implemented service capabilities in grouped release-note sections.
+- [x] Verify the changelog file exists and is readable.
+
+## Release Notes Review
+
+- Added `CHANGELOG.md` with a `0.1.0` milestone entry.
+- Grouped the current delivery into Added, Changed, Reliability, and Documentation sections.
+- Verified the changelog file exists and contains the expected release summary.
