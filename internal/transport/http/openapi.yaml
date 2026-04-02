@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: Aegis API
+  version: 0.1.0
+  description: >
+    Aegis contract review service API. Covers review execution, timeline,
+    versioning, report export, admin overview, and knowledge management.
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      responses:
+        "200":
+          description: Service is healthy
+  /v1/reviews:
+    get:
+      summary: List review tasks
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string }
+        - in: query
+          name: contract_type
+          schema: { type: string }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer }
+      responses:
+        "200": { description: Review task list }
+    post:
+      summary: Create review task
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contract_name: { type: string }
+                contract_type: { type: string }
+                content: { type: string }
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                contract_name: { type: string }
+                contract_type: { type: string }
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201": { description: Review task created }
+  /v1/reviews/{taskID}:
+    get:
+      summary: Get review task detail
+      parameters:
+        - in: path
+          name: taskID
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Review task detail }
+  /v1/reviews/{taskID}/timeline:
+    get:
+      summary: Get review task timeline
+      parameters:
+        - in: path
+          name: taskID
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Timeline events }
+  /v1/reviews/{taskID}/versions:
+    get:
+      summary: List task versions
+      parameters:
+        - in: path
+          name: taskID
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Version lineage }
+  /v1/reviews/{taskID}/report:
+    get:
+      summary: Get review report
+      parameters:
+        - in: path
+          name: taskID
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Structured report }
+  /v1/reviews/{taskID}/report/export:
+    get:
+      summary: Export review report
+      parameters:
+        - in: path
+          name: taskID
+          required: true
+          schema: { type: string }
+        - in: query
+          name: format
+          schema: { type: string, enum: [json, markdown] }
+      responses:
+        "200": { description: Report export payload }
+  /v1/reviews/{taskID}/resume:
+    post:
+      summary: Submit human review decision
+      parameters:
+        - in: path
+          name: taskID
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reviewer: { type: string }
+                action: { type: string }
+                notes: { type: string }
+      responses:
+        "200": { description: Human review accepted }
+  /v1/reviews/{taskID}/rerun:
+    post:
+      summary: Create new version from an existing task
+      parameters:
+        - in: path
+          name: taskID
+          required: true
+          schema: { type: string }
+        - in: header
+          name: Idempotency-Key
+          schema: { type: string }
+      responses:
+        "201": { description: New review version created }
+  /v1/admin/overview:
+    get:
+      summary: Admin overview
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer }
+      responses:
+        "200": { description: Admin overview payload }
+  /v1/admin/queues/human-review:
+    get:
+      summary: Human review queue
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer }
+      responses:
+        "200": { description: Human review queue }
+  /v1/admin/knowledge:
+    get:
+      summary: List knowledge snippets
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: category
+          schema: { type: string }
+        - in: query
+          name: agent
+          schema: { type: string }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer }
+      responses:
+        "200": { description: Knowledge list }
+    post:
+      summary: Upsert knowledge snippet
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200": { description: Knowledge saved }
+  /v1/admin/knowledge/{snippetID}:
+    delete:
+      summary: Delete knowledge snippet
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: snippetID
+          required: true
+          schema: { type: string }
+        - in: query
+          name: category
+          schema: { type: string }
+      responses:
+        "200": { description: Knowledge deleted }
+  /v1/admin/knowledge/import:
+    post:
+      summary: Import knowledge catalog
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200": { description: Knowledge imported }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: token

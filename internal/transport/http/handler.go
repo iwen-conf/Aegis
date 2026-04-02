@@ -69,6 +69,8 @@ func NewHandler(logger *observability.Logger, reviewService *service.ReviewServi
 func (h *Handler) Routes() http.Handler {
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", h.handleHealth)
+	root.Handle("/openapi/", http.StripPrefix("/openapi/", openAPIHandler()))
+	root.Handle("/openapi.yaml", http.RedirectHandler("/openapi/openapi.yaml", http.StatusTemporaryRedirect))
 
 	adminMux := http.NewServeMux()
 	adminMux.HandleFunc("GET /v1/admin/overview", h.handleAdminOverview)

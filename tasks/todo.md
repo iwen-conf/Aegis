@@ -383,3 +383,17 @@
 - Added a repository landing page at `README.md`.
 - Summarized the current service capabilities, startup paths, docs, and examples.
 - Verified the README file exists and references the current documentation set.
+
+## OpenAPI Plan
+
+- [x] Add a static OpenAPI specification file for the current HTTP surface.
+- [x] Serve the specification from the running service.
+- [x] Link the spec location from the integration docs.
+- [x] Re-run formatting, tests, and a live route check.
+
+## OpenAPI Review
+
+- Added `openapi/openapi.yaml` and an embedded copy under the HTTP transport package.
+- Exposed `/openapi.yaml` and `/openapi/openapi.yaml`.
+- Updated the HTTP integration docs to point to the OpenAPI entrypoints.
+- Re-ran `gofmt`, `go test ./...`, and verified the live spec endpoint.

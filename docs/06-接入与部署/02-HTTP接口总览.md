@@ -165,4 +165,6 @@ JSON 字段：
 可直接参考：
 
 - [快速开始](./00-快速开始.md)
+- `GET /openapi.yaml`
+- `GET /openapi/openapi.yaml`
 - [`examples/http/README.md`](../../examples/http/README.md)
