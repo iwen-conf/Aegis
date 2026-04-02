@@ -7,34 +7,35 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - Initial runnable Go service under `cmd/aegis-api`
-- Eino-based review orchestration with fan-out / fan-in specialist review flow
+- Eino-based contract review orchestration with specialist fan-out and aggregate fan-in
 - Contract parsing for `.txt`, `.docx`, and text-based `.pdf`
-- Review task creation, detail query, list query, report retrieval, report export, timeline, rerun, and version lineage APIs
+- Review task APIs for create, detail, list, timeline, rerun, resume, and version lineage
+- Structured report retrieval and export in `json` and `markdown`
 - Admin overview and human-review queue APIs
 - Knowledge management APIs for list, upsert, delete, and import
-- Admin bearer-token protection for `/v1/admin/*`
-- Webhook alert delivery with Redis-backed idempotent locking
+- Bearer-token protection for `/v1/admin/*`
+- Redis-backed webhook alert delivery with idempotent locking
 - Configurable specialist reviewer backends: `rulebased`, `openai_compatible`
 - Configurable retriever backends: `embedded`, `file`, `postgres`
-- PostgreSQL task persistence and knowledge retrieval backends
+- PostgreSQL task persistence and knowledge retrieval
 - Redis checkpoint store and idempotency store
-- Task timeline events, version lineage, optimistic concurrency control, and reentry guards
-- OpenAPI specification served from the service
-- Integration docs, deployment baseline docs, and runnable HTTP examples
+- Task timeline events, optimistic concurrency control, and reentry guards
+- Static OpenAPI specification served from the running service
+- Integration docs, deployment docs, and runnable HTTP examples
 - Local developer command surface via `Makefile`
 - Docker deployment baseline via `Dockerfile`, `.dockerignore`, and `docker-compose.yml`
 
 ### Changed
 
-- Replaced the earlier hand-written sequential review engine with a compiled Eino `compose.Graph`
+- Replaced the earlier sequential review engine with a compiled Eino `compose.Graph`
 - Externalized the default knowledge base into `config/knowledge/default.json`
-- Split specialist review into a retriever-backed adapter instead of keeping specialist logic embedded in the rules package
-- Standardized local startup, testing, formatting, and Compose workflows
+- Split specialist review into retriever-backed reviewer adapters instead of embedding specialist logic in the rules package
+- Standardized local run, test, build, and compose workflows
 
 ### Reliability
 
 - Added `Idempotency-Key` support for create, rerun, and resume write operations
-- Added optimistic task version checks in both memory and PostgreSQL stores
+- Added optimistic task version checks in memory and PostgreSQL stores
 - Added semantic conflict handling for rerun and resume operations
 - Preserved safe local fallbacks for storage, alert delivery, retriever backend, and reviewer backend when external dependencies are not configured
 

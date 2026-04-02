@@ -402,6 +402,20 @@
 
 - [x] Add a root changelog file for the current milestone.
 - [x] Summarize the implemented service capabilities in grouped release-note sections.
+- [x] Link the changelog from the repository README.
+- [x] Verify the changelog file exists and is readable.
+
+## Release Notes Review
+
+- Added `CHANGELOG.md` with a `0.1.0` milestone entry.
+- Grouped the current delivery into Added, Changed, Reliability, and Documentation sections.
+- Linked the changelog from the root `README.md`.
+- Verified the changelog file exists and the README points to it.
+
+## Release Notes Plan
+
+- [x] Add a root changelog file for the current milestone.
+- [x] Summarize the implemented service capabilities in grouped release-note sections.
 - [x] Verify the changelog file exists and is readable.
 
 ## Release Notes Review
