@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.3] - 2026-04-03
+
+### Documentation
+
+- Added repository-local release notes for `v0.1.3`
+- Updated the release notes index to point at the newest patch version
+- Aligned the changelog with the latest release-notes state
+
 ## [0.1.2] - 2026-04-03
 
 ### Added
