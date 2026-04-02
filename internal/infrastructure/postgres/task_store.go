@@ -1,0 +1,176 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
+)
+
+const createReviewTasksTable = `
+CREATE TABLE IF NOT EXISTS review_tasks (
+    task_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    current_stage TEXT NOT NULL,
+    contract_type TEXT NOT NULL,
+    needs_human_review BOOLEAN NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    payload JSONB NOT NULL
+);`
+
+type TaskStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewTaskStore(ctx context.Context, dsn string, autoMigrate bool) (*TaskStore, error) {
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+
+	store := &TaskStore{pool: pool}
+	if autoMigrate {
+		if err := store.ensureSchema(ctx); err != nil {
+			pool.Close()
+			return nil, err
+		}
+	}
+
+	return store, nil
+}
+
+func (s *TaskStore) Save(ctx context.Context, task *domain.ContractReviewTask) error {
+	payload, err := marshalTask(task)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.pool.Exec(ctx, `
+INSERT INTO review_tasks (
+    task_id, status, current_stage, contract_type, needs_human_review, created_at, updated_at, payload
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (task_id) DO UPDATE SET
+    status = EXCLUDED.status,
+    current_stage = EXCLUDED.current_stage,
+    contract_type = EXCLUDED.contract_type,
+    needs_human_review = EXCLUDED.needs_human_review,
+    updated_at = EXCLUDED.updated_at,
+    payload = EXCLUDED.payload
+`,
+		task.TaskID,
+		task.Status,
+		task.CurrentStage,
+		task.ContractType,
+		task.NeedsHumanReview,
+		task.CreatedAt,
+		task.UpdatedAt,
+		payload,
+	)
+	return err
+}
+
+func (s *TaskStore) Get(ctx context.Context, taskID string) (*domain.ContractReviewTask, error) {
+	var payload []byte
+	err := s.pool.QueryRow(ctx, `SELECT payload FROM review_tasks WHERE task_id = $1`, taskID).Scan(&payload)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrReviewTaskNotFound
+		}
+		return nil, err
+	}
+
+	return unmarshalTask(payload)
+}
+
+func (s *TaskStore) List(ctx context.Context, filter domain.ReviewListFilter) ([]domain.ReviewTaskSummary, error) {
+	query := `
+SELECT payload
+FROM review_tasks
+WHERE 1 = 1`
+
+	args := make([]any, 0, 3)
+	index := 1
+
+	if filter.Status != "" {
+		query += fmt.Sprintf(" AND status = $%d", index)
+		args = append(args, filter.Status)
+		index++
+	}
+	if filter.ContractType != "" && filter.ContractType != domain.ContractTypeUnknown {
+		query += fmt.Sprintf(" AND contract_type = $%d", index)
+		args = append(args, filter.ContractType)
+		index++
+	}
+	if filter.Query != "" {
+		query += fmt.Sprintf(" AND (payload->>'contract_name' ILIKE $%d OR task_id ILIKE $%d OR payload->'report'->>'summary' ILIKE $%d)", index, index, index)
+		args = append(args, "%"+filter.Query+"%")
+		index++
+	}
+
+	query += " ORDER BY updated_at DESC"
+	if filter.Limit > 0 {
+		query += fmt.Sprintf(" LIMIT $%d", index)
+		args = append(args, filter.Limit)
+	}
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	summaries := make([]domain.ReviewTaskSummary, 0)
+	for rows.Next() {
+		var payload []byte
+		if err := rows.Scan(&payload); err != nil {
+			return nil, err
+		}
+		task, err := unmarshalTask(payload)
+		if err != nil {
+			return nil, err
+		}
+		summaries = append(summaries, task.Summary())
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return summaries, nil
+}
+
+func (s *TaskStore) Close() {
+	s.pool.Close()
+}
+
+func (s *TaskStore) ensureSchema(ctx context.Context) error {
+	_, err := s.pool.Exec(ctx, createReviewTasksTable)
+	return err
+}
+
+func marshalTask(task *domain.ContractReviewTask) ([]byte, error) {
+	return json.Marshal(task)
+}
+
+func unmarshalTask(payload []byte) (*domain.ContractReviewTask, error) {
+	var task domain.ContractReviewTask
+	if err := json.Unmarshal(payload, &task); err != nil {
+		return nil, err
+	}
+	return &task, nil
+}

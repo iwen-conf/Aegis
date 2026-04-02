@@ -2,6 +2,8 @@ package memory
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"sync"
 
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
@@ -34,6 +36,29 @@ func (s *TaskStore) Get(_ context.Context, taskID string) (*domain.ContractRevie
 		return nil, domain.ErrReviewTaskNotFound
 	}
 	return cloneTask(task), nil
+}
+
+func (s *TaskStore) List(_ context.Context, filter domain.ReviewListFilter) ([]domain.ReviewTaskSummary, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	summaries := make([]domain.ReviewTaskSummary, 0, len(s.tasks))
+	for _, task := range s.tasks {
+		if !matchesTaskFilter(task, filter) {
+			continue
+		}
+		summaries = append(summaries, cloneTask(task).Summary())
+	}
+
+	sort.SliceStable(summaries, func(i, j int) bool {
+		return summaries[i].UpdatedAt.After(summaries[j].UpdatedAt)
+	})
+
+	if filter.Limit > 0 && len(summaries) > filter.Limit {
+		summaries = summaries[:filter.Limit]
+	}
+
+	return summaries, nil
 }
 
 type CheckpointStore struct {
@@ -121,4 +146,28 @@ func cloneStringMap(source map[string]string) map[string]string {
 		target[key] = value
 	}
 	return target
+}
+
+func matchesTaskFilter(task *domain.ContractReviewTask, filter domain.ReviewListFilter) bool {
+	if filter.Status != "" && task.Status != filter.Status {
+		return false
+	}
+	if filter.ContractType != "" && filter.ContractType != domain.ContractTypeUnknown && task.ContractType != filter.ContractType {
+		return false
+	}
+	if filter.Query == "" {
+		return true
+	}
+
+	query := strings.ToLower(filter.Query)
+	if strings.Contains(strings.ToLower(task.TaskID), query) {
+		return true
+	}
+	if strings.Contains(strings.ToLower(task.ContractName), query) {
+		return true
+	}
+	if task.Report != nil && strings.Contains(strings.ToLower(task.Report.Summary), query) {
+		return true
+	}
+	return false
 }

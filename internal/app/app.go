@@ -6,11 +6,9 @@ import (
 	"net/http"
 	"time"
 
-	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/alert"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/parser"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/reporter"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/rules"
-	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/infrastructure/memory"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/observability"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/service"
 	httptransport "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/transport/http"
@@ -18,33 +16,74 @@ import (
 )
 
 type Application struct {
-	config Config
-	logger *observability.Logger
-	server *http.Server
+	config  Config
+	logger  *observability.Logger
+	server  *http.Server
+	closers []closeFunc
 }
 
 func New() (*Application, error) {
 	cfg := LoadConfig()
 	logger := observability.NewLogger()
 
-	taskStore := memory.NewTaskStore()
-	checkpointStore := memory.NewCheckpointStore()
-
-	reviewEngine, err := reviewworkflow.NewEngine(
-		parser.NewTextParser(),
-		rules.NewEvaluator(),
-		rules.NewSpecialistReviewer(),
-		alert.NewDispatcher(),
-		reporter.NewBuilder(),
-		taskStore,
-		checkpointStore,
-	)
+	taskStore, closeTaskStore, err := buildTaskStore(context.Background(), cfg, logger)
 	if err != nil {
 		return nil, err
 	}
 
-	reviewService := service.NewReviewService(reviewEngine, taskStore)
-	handler := httptransport.NewHandler(logger, reviewService)
+	checkpointStore, closeCheckpointStore, err := buildCheckpointStore(context.Background(), cfg, logger)
+	if err != nil {
+		_ = closeTaskStore()
+		return nil, err
+	}
+
+	alertDispatcher, closeAlertDispatcher, err := buildAlertDispatcher(context.Background(), cfg, logger)
+	if err != nil {
+		_ = closeCheckpointStore()
+		_ = closeTaskStore()
+		return nil, err
+	}
+
+	knowledgeStore, closeRetriever, err := buildKnowledgeStore(context.Background(), cfg, logger)
+	if err != nil {
+		_ = closeAlertDispatcher()
+		_ = closeCheckpointStore()
+		_ = closeTaskStore()
+		return nil, err
+	}
+
+	specialistReviewer, err := buildSpecialistReviewer(context.Background(), cfg, logger, knowledgeStore)
+	if err != nil {
+		_ = closeRetriever()
+		_ = closeAlertDispatcher()
+		_ = closeCheckpointStore()
+		_ = closeTaskStore()
+		return nil, err
+	}
+	reportBuilder := reporter.NewBuilder()
+
+	reviewEngine, err := reviewworkflow.NewEngine(
+		parser.NewTextParser(),
+		rules.NewEvaluator(),
+		specialistReviewer,
+		alertDispatcher,
+		reportBuilder,
+		taskStore,
+		checkpointStore,
+	)
+	if err != nil {
+		_ = closeRetriever()
+		_ = closeAlertDispatcher()
+		_ = closeCheckpointStore()
+		_ = closeTaskStore()
+		return nil, err
+	}
+
+	reviewService := service.NewReviewService(reviewEngine, taskStore, reportBuilder)
+	knowledgeService := service.NewKnowledgeService(knowledgeStore)
+	handler := httptransport.NewHandler(logger, reviewService, knowledgeService, httptransport.AuthConfig{
+		AdminBearerToken: cfg.AdminBearerToken,
+	})
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -56,6 +95,12 @@ func New() (*Application, error) {
 		config: cfg,
 		logger: logger,
 		server: server,
+		closers: []closeFunc{
+			closeRetriever,
+			closeAlertDispatcher,
+			closeCheckpointStore,
+			closeTaskStore,
+		},
 	}, nil
 }
 
@@ -77,8 +122,27 @@ func (a *Application) Run(ctx context.Context) error {
 		defer cancel()
 
 		a.logger.Info("service.stopping", "reason", "shutdown_signal")
-		return a.server.Shutdown(shutdownCtx)
+		serverErr := a.server.Shutdown(shutdownCtx)
+		closeErr := a.closeResources()
+		if serverErr != nil {
+			return serverErr
+		}
+		return closeErr
 	case err := <-errCh:
+		_ = a.closeResources()
 		return err
 	}
+}
+
+func (a *Application) closeResources() error {
+	var result error
+	for _, closer := range a.closers {
+		if closer == nil {
+			continue
+		}
+		if err := closer(); err != nil && result == nil {
+			result = err
+		}
+	}
+	return result
 }
