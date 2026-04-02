@@ -27,6 +27,8 @@ type Engine struct {
 
 const (
 	payloadTaskKey     = "task"
+	payloadSourceKey   = "source_name"
+	payloadContentKey  = "document_bytes"
 	payloadLegalKey    = "legal"
 	payloadFinanceKey  = "finance"
 	payloadBusinessKey = "business"
@@ -60,14 +62,15 @@ func NewEngine(
 	return engine, nil
 }
 
-func (e *Engine) Execute(ctx context.Context, task *domain.ContractReviewTask, content string) error {
+func (e *Engine) Execute(ctx context.Context, task *domain.ContractReviewTask, sourceName string, content []byte) error {
 	task.Status = domain.TaskStatusPending
 	task.CurrentStage = domain.StageIngest
-	task.OriginalText = content
 	task.UpdatedAt = time.Now()
 
 	output, err := e.graph.Invoke(ctx, map[string]any{
-		payloadTaskKey: task,
+		payloadTaskKey:    task,
+		payloadSourceKey:  sourceName,
+		payloadContentKey: content,
 	})
 	if err != nil {
 		task.Status = domain.TaskStatusFailed
@@ -208,9 +211,17 @@ func (e *Engine) parseNode(ctx context.Context, payload map[string]any) (map[str
 	if err != nil {
 		return nil, err
 	}
+	sourceName, err := sourceNameFromPayload(payload)
+	if err != nil {
+		return nil, err
+	}
+	content, err := contentFromPayload(payload)
+	if err != nil {
+		return nil, err
+	}
 
 	task.CurrentStage = domain.StageParse
-	parseResult, err := e.parser.Parse(ctx, []byte(task.OriginalText), task.ContractName, task.ContractType)
+	parseResult, err := e.parser.Parse(ctx, content, sourceName, task.ContractType)
 	if err != nil {
 		return nil, err
 	}
@@ -397,6 +408,30 @@ func taskFromPayload(payload map[string]any) (*domain.ContractReviewTask, error)
 	}
 
 	return task, nil
+}
+
+func sourceNameFromPayload(payload map[string]any) (string, error) {
+	value, ok := payload[payloadSourceKey]
+	if !ok {
+		return "", fmt.Errorf("missing payload key %q", payloadSourceKey)
+	}
+	name, ok := value.(string)
+	if !ok {
+		return "", fmt.Errorf("invalid payload key %q", payloadSourceKey)
+	}
+	return name, nil
+}
+
+func contentFromPayload(payload map[string]any) ([]byte, error) {
+	value, ok := payload[payloadContentKey]
+	if !ok {
+		return nil, fmt.Errorf("missing payload key %q", payloadContentKey)
+	}
+	content, ok := value.([]byte)
+	if !ok {
+		return nil, fmt.Errorf("invalid payload key %q", payloadContentKey)
+	}
+	return content, nil
 }
 
 func specialistPayloadKey(agent domain.SpecialistAgent) string {

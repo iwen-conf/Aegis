@@ -7,11 +7,63 @@ import (
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/alert"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/parser"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/reporter"
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/retriever"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/rules"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/infrastructure/memory"
+	rulebasedmodel "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/infrastructure/model/rulebased"
 	reviewworkflow "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/workflow/review"
 )
+
+func TestKnowledgeServiceCRUD(t *testing.T) {
+	store := retriever.NewLibrary()
+	service := NewKnowledgeService(store)
+
+	snippet := domain.KnowledgeSnippet{
+		ID:      "custom_clause_001",
+		Title:   "自定义付款条款",
+		Source:  "运营后台",
+		Summary: "自定义付款节点评审要点。",
+		Content: "付款应与项目里程碑绑定。",
+		Tags:    []string{"payment"},
+		Agent:   domain.SpecialistAgentFinance,
+	}
+
+	if err := service.UpsertKnowledge(context.Background(), domain.KnowledgeCategoryClause, snippet); err != nil {
+		t.Fatalf("UpsertKnowledge returned error: %v", err)
+	}
+
+	items, err := service.ListKnowledge(context.Background(), domain.KnowledgeListFilter{
+		Category: domain.KnowledgeCategoryClause,
+		Agent:    domain.SpecialistAgentFinance,
+		Query:    "自定义",
+		Limit:    20,
+	})
+	if err != nil {
+		t.Fatalf("ListKnowledge returned error: %v", err)
+	}
+	if len(items) == 0 {
+		t.Fatal("expected custom knowledge snippet to appear in list")
+	}
+
+	if err := service.DeleteKnowledge(context.Background(), domain.KnowledgeCategoryClause, snippet.ID); err != nil {
+		t.Fatalf("DeleteKnowledge returned error: %v", err)
+	}
+
+	items, err = service.ListKnowledge(context.Background(), domain.KnowledgeListFilter{
+		Category: domain.KnowledgeCategoryClause,
+		Query:    "自定义",
+		Limit:    20,
+	})
+	if err != nil {
+		t.Fatalf("ListKnowledge returned error: %v", err)
+	}
+	for _, item := range items {
+		if item.ID == snippet.ID {
+			t.Fatal("expected snippet to be deleted")
+		}
+	}
+}
 
 func TestCreateReviewCompletesForStandardContract(t *testing.T) {
 	service := newTestReviewService()
@@ -73,6 +125,9 @@ func TestCreateReviewWaitsForHumanReviewWhenHighRiskDetected(t *testing.T) {
 	if len(task.Findings) != 3 {
 		t.Fatalf("expected three specialist findings after fan-out/fan-in, got %d", len(task.Findings))
 	}
+	if len(task.RiskItems) == 0 || len(task.RiskItems[1].EvidenceRefs) == 0 {
+		t.Fatal("expected specialist findings to include evidence references")
+	}
 }
 
 func TestResumeReviewCompletesTask(t *testing.T) {
@@ -113,14 +168,225 @@ func TestResumeReviewCompletesTask(t *testing.T) {
 	}
 }
 
+func TestListReviewsFiltersAndSorts(t *testing.T) {
+	service := newTestReviewService()
+
+	_, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "第一份合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+付款方式为一次性全款。
+源码归乙方所有。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	second, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "第二份 NDA",
+		ContractType: domain.ContractTypeNDA,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+保密协议
+双方应对项目信息承担保密义务。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	items, err := service.ListReviews(context.Background(), domain.ReviewListFilter{
+		ContractType: domain.ContractTypeNDA,
+		Query:        "NDA",
+		Limit:        10,
+	})
+	if err != nil {
+		t.Fatalf("ListReviews returned error: %v", err)
+	}
+
+	if len(items) != 1 {
+		t.Fatalf("expected one filtered item, got %d", len(items))
+	}
+	if items[0].TaskID != second.TaskID {
+		t.Fatalf("expected newest filtered task %s, got %s", second.TaskID, items[0].TaskID)
+	}
+}
+
+func TestExportReportMarkdown(t *testing.T) {
+	service := newTestReviewService()
+
+	task, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "报告导出测试合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+付款方式为一次性全款。
+源码归乙方所有。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	exported, err := service.ExportReport(context.Background(), task.TaskID, domain.ReportFormatMarkdown)
+	if err != nil {
+		t.Fatalf("ExportReport returned error: %v", err)
+	}
+
+	if exported.Format != domain.ReportFormatMarkdown {
+		t.Fatalf("expected markdown format, got %s", exported.Format)
+	}
+	if exported.Content == "" || exported.ContentType == "" {
+		t.Fatal("expected exported markdown content")
+	}
+}
+
+func TestGetReportReturnsReport(t *testing.T) {
+	service := newTestReviewService()
+
+	task, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "报告查询测试合同",
+		ContractType: domain.ContractTypeNDA,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+保密协议
+双方应承担保密义务。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	report, err := service.GetReport(context.Background(), task.TaskID)
+	if err != nil {
+		t.Fatalf("GetReport returned error: %v", err)
+	}
+
+	if report.TaskID != task.TaskID {
+		t.Fatalf("expected report task id %s, got %s", task.TaskID, report.TaskID)
+	}
+}
+
+func TestGetAdminOverviewReturnsStats(t *testing.T) {
+	service := newTestReviewService()
+
+	_, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "总览统计开发合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+付款方式为一次性全款。
+源码归乙方所有。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	_, err = service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "总览统计 NDA",
+		ContractType: domain.ContractTypeNDA,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+保密协议
+双方应承担保密义务。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	overview, err := service.GetAdminOverview(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("GetAdminOverview returned error: %v", err)
+	}
+
+	if overview.StatusCounts.Total < 2 {
+		t.Fatalf("expected at least two tasks in overview, got %d", overview.StatusCounts.Total)
+	}
+	if overview.ContractTypeCounts.SoftwareDevelopment == 0 {
+		t.Fatal("expected software development task count")
+	}
+	if overview.ContractTypeCounts.NDA == 0 {
+		t.Fatal("expected nda task count")
+	}
+}
+
+func TestListHumanReviewQueueReturnsOnlyPendingHumanTasks(t *testing.T) {
+	service := newTestReviewService()
+
+	pending, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "待复核队列合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+付款方式为一次性全款。
+源码归乙方所有。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	_, err = service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "已完成队列合同",
+		ContractType: domain.ContractTypeNDA,
+		Content: `
+甲方：某科技公司
+乙方：某软件公司
+
+保密协议
+双方应承担保密义务。
+`,
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	queue, err := service.ListHumanReviewQueue(context.Background(), 10)
+	if err != nil {
+		t.Fatalf("ListHumanReviewQueue returned error: %v", err)
+	}
+
+	if len(queue) == 0 {
+		t.Fatal("expected at least one human review queue item")
+	}
+	if queue[0].TaskID != pending.TaskID {
+		t.Fatalf("expected pending task %s to appear in queue, got %s", pending.TaskID, queue[0].TaskID)
+	}
+	for _, item := range queue {
+		if item.Status != domain.TaskStatusAwaitingHumanReview {
+			t.Fatalf("expected only awaiting_human_review items, got %s", item.Status)
+		}
+	}
+}
+
 func newTestReviewService() *ReviewService {
 	taskStore := memory.NewTaskStore()
 	checkpointStore := memory.NewCheckpointStore()
+	knowledgeLibrary := retriever.NewLibrary()
+	specialistReviewer := rulebasedmodel.NewReviewer(knowledgeLibrary, knowledgeLibrary)
 
 	engine, err := reviewworkflow.NewEngine(
 		parser.NewTextParser(),
 		rules.NewEvaluator(),
-		rules.NewSpecialistReviewer(),
+		specialistReviewer,
 		alert.NewDispatcher(),
 		reporter.NewBuilder(),
 		taskStore,
@@ -130,5 +396,5 @@ func newTestReviewService() *ReviewService {
 		panic(err)
 	}
 
-	return NewReviewService(engine, taskStore)
+	return NewReviewService(engine, taskStore, reporter.NewBuilder())
 }
