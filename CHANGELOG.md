@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.2] - 2026-04-03
+
+### Added
+
+- Repository-local release notes for `v0.1.1`
+- Release notes index under `releases/`
+
+### Changed
+
+- Refined the repository landing page and release-note navigation
+
+### Documentation
+
+- Added release-page-ready notes as reusable repository artifacts
+
 ## [0.1.0] - 2026-04-03
 
 ### Added

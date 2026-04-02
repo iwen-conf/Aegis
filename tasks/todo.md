@@ -425,6 +425,18 @@
 - Summarized `v0.1.1` in a concise release-note format with highlights, capabilities, deployment notes, and next-step guidance.
 - Verified the release notes files exist and the `v0.1.1` note is readable.
 
+## Patch Release Notes Plan
+
+- [x] Align the newest tag with a repository-local release notes file.
+- [x] Add a `0.1.2` changelog entry for the release-material update.
+- [x] Update the release notes index with the latest patch version.
+
+## Patch Release Notes Review
+
+- Added `releases/v0.1.2.md`.
+- Added a `0.1.2` entry to `CHANGELOG.md`.
+- Updated `releases/README.md` to include the latest patch version.
+
 ## Release Notes Plan
 
 - [x] Add a root changelog file for the current milestone.
