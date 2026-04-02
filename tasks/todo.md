@@ -412,6 +412,19 @@
 - Linked the changelog from the root `README.md`.
 - Verified the changelog file exists and the README points to it.
 
+## Release Page Notes Plan
+
+- [x] Add a repository-local release notes artifact for `v0.1.1`.
+- [x] Structure it so it can be pasted directly into a Gitea release page.
+- [x] Add an index entry for release notes artifacts.
+- [x] Verify the release notes files exist and are readable.
+
+## Release Page Notes Review
+
+- Added `releases/README.md` and `releases/v0.1.1.md`.
+- Summarized `v0.1.1` in a concise release-note format with highlights, capabilities, deployment notes, and next-step guidance.
+- Verified the release notes files exist and the `v0.1.1` note is readable.
+
 ## Release Notes Plan
 
 - [x] Add a root changelog file for the current milestone.
