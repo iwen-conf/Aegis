@@ -10,6 +10,7 @@ var (
 	ErrReviewTaskNotFound  = errors.New("review task not found")
 	ErrCheckpointNotFound  = errors.New("checkpoint not found")
 	ErrHumanReviewNotReady = errors.New("review task is not waiting for human review")
+	ErrReportNotFound      = errors.New("review report not found")
 )
 
 type ContractType string
@@ -78,6 +79,52 @@ type ParseResult struct {
 	Blocks       map[string]string `json:"blocks"`
 }
 
+type KnowledgeSnippet struct {
+	ID      string          `json:"id"`
+	Title   string          `json:"title"`
+	Source  string          `json:"source"`
+	Summary string          `json:"summary"`
+	Content string          `json:"content"`
+	Tags    []string        `json:"tags,omitempty"`
+	Agent   SpecialistAgent `json:"agent"`
+}
+
+type KnowledgeCategory string
+
+const (
+	KnowledgeCategoryClause    KnowledgeCategory = "clause"
+	KnowledgeCategoryPrecedent KnowledgeCategory = "precedent"
+)
+
+func NormalizeKnowledgeCategory(value string) KnowledgeCategory {
+	switch strings.TrimSpace(strings.ToLower(value)) {
+	case string(KnowledgeCategoryClause), "clauses":
+		return KnowledgeCategoryClause
+	case string(KnowledgeCategoryPrecedent), "precedents":
+		return KnowledgeCategoryPrecedent
+	default:
+		return KnowledgeCategory("")
+	}
+}
+
+type KnowledgeListFilter struct {
+	Category KnowledgeCategory `json:"category"`
+	Agent    SpecialistAgent   `json:"agent"`
+	Query    string            `json:"query"`
+	Limit    int               `json:"limit"`
+}
+
+type KnowledgeCatalog struct {
+	Clauses    []KnowledgeSnippet `json:"clauses"`
+	Precedents []KnowledgeSnippet `json:"precedents"`
+}
+
+type KnowledgeSummary struct {
+	ClauseCount    int       `json:"clause_count"`
+	PrecedentCount int       `json:"precedent_count"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
 type RuleEvaluationResult struct {
 	ValidationErrors []string   `json:"validation_errors"`
 	RuleHits         []string   `json:"rule_hits"`
@@ -133,12 +180,83 @@ type ReviewReport struct {
 	GeneratedAt         time.Time    `json:"generated_at"`
 }
 
+type ReportFormat string
+
+const (
+	ReportFormatJSON     ReportFormat = "json"
+	ReportFormatMarkdown ReportFormat = "markdown"
+)
+
+func NormalizeReportFormat(value string) ReportFormat {
+	switch strings.TrimSpace(strings.ToLower(value)) {
+	case "", string(ReportFormatJSON):
+		return ReportFormatJSON
+	case string(ReportFormatMarkdown), "md":
+		return ReportFormatMarkdown
+	default:
+		return ReportFormat("")
+	}
+}
+
+type ReviewReportExport struct {
+	TaskID      string       `json:"task_id"`
+	Format      ReportFormat `json:"format"`
+	FileName    string       `json:"file_name"`
+	ContentType string       `json:"content_type"`
+	Content     string       `json:"content"`
+	GeneratedAt time.Time    `json:"generated_at"`
+}
+
 type ReviewCheckpoint struct {
 	CheckpointID     string      `json:"checkpoint_id"`
 	TaskID           string      `json:"task_id"`
 	CurrentStage     ReviewStage `json:"current_stage"`
 	PendingQuestions []string    `json:"pending_questions"`
 	CreatedAt        time.Time   `json:"created_at"`
+}
+
+type ReviewListFilter struct {
+	Status       TaskStatus   `json:"status"`
+	ContractType ContractType `json:"contract_type"`
+	Query        string       `json:"query"`
+	Limit        int          `json:"limit"`
+}
+
+type ReviewTaskSummary struct {
+	TaskID           string       `json:"task_id"`
+	ContractName     string       `json:"contract_name"`
+	ContractType     ContractType `json:"contract_type"`
+	Status           TaskStatus   `json:"status"`
+	CurrentStage     ReviewStage  `json:"current_stage"`
+	NeedsHumanReview bool         `json:"needs_human_review"`
+	HighRiskCount    int          `json:"high_risk_count"`
+	MediumRiskCount  int          `json:"medium_risk_count"`
+	LowRiskCount     int          `json:"low_risk_count"`
+	ReportSummary    string       `json:"report_summary,omitempty"`
+	CreatedAt        time.Time    `json:"created_at"`
+	UpdatedAt        time.Time    `json:"updated_at"`
+}
+
+type ReviewStatusCounts struct {
+	Total               int `json:"total"`
+	Pending             int `json:"pending"`
+	AwaitingHumanReview int `json:"awaiting_human_review"`
+	Completed           int `json:"completed"`
+	Failed              int `json:"failed"`
+}
+
+type ReviewContractTypeCounts struct {
+	SoftwareDevelopment int `json:"software_development_agreement"`
+	NDA                 int `json:"nda"`
+	Unknown             int `json:"unknown"`
+}
+
+type ReviewAdminOverview struct {
+	StatusCounts       ReviewStatusCounts       `json:"status_counts"`
+	ContractTypeCounts ReviewContractTypeCounts `json:"contract_type_counts"`
+	RecentItems        []ReviewTaskSummary      `json:"recent_items"`
+	HumanReviewQueue   []ReviewTaskSummary      `json:"human_review_queue"`
+	GeneratedAt        time.Time                `json:"generated_at"`
 }
 
 type ContractReviewTask struct {
@@ -164,10 +282,42 @@ type ContractReviewTask struct {
 	UpdatedAt        time.Time            `json:"updated_at"`
 }
 
+func (t *ContractReviewTask) Summary() ReviewTaskSummary {
+	summary := ReviewTaskSummary{
+		TaskID:           t.TaskID,
+		ContractName:     t.ContractName,
+		ContractType:     t.ContractType,
+		Status:           t.Status,
+		CurrentStage:     t.CurrentStage,
+		NeedsHumanReview: t.NeedsHumanReview,
+		CreatedAt:        t.CreatedAt,
+		UpdatedAt:        t.UpdatedAt,
+	}
+
+	for _, item := range t.RiskItems {
+		switch item.RiskLevel {
+		case RiskLevelHigh:
+			summary.HighRiskCount++
+		case RiskLevelMedium:
+			summary.MediumRiskCount++
+		case RiskLevelLow:
+			summary.LowRiskCount++
+		}
+	}
+
+	if t.Report != nil {
+		summary.ReportSummary = t.Report.Summary
+	}
+
+	return summary
+}
+
 type CreateReviewRequest struct {
 	ContractName string       `json:"contract_name"`
 	ContractType ContractType `json:"contract_type"`
 	Content      string       `json:"content"`
+	FileName     string       `json:"file_name,omitempty"`
+	FileData     []byte       `json:"-"`
 }
 
 type ResumeReviewRequest struct {

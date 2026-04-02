@@ -18,6 +18,14 @@ type SpecialistReviewer interface {
 	Review(ctx context.Context, task *domain.ContractReviewTask, agent domain.SpecialistAgent) (domain.SpecialistFinding, error)
 }
 
+type ClauseRetriever interface {
+	RetrieveClauses(ctx context.Context, task *domain.ContractReviewTask, agent domain.SpecialistAgent) ([]domain.KnowledgeSnippet, error)
+}
+
+type PrecedentRetriever interface {
+	RetrievePrecedents(ctx context.Context, task *domain.ContractReviewTask, agent domain.SpecialistAgent) ([]domain.KnowledgeSnippet, error)
+}
+
 type AlertDispatcher interface {
 	SendHumanReviewAlert(ctx context.Context, task *domain.ContractReviewTask) (*domain.AlertResult, error)
 }
@@ -26,9 +34,24 @@ type Reporter interface {
 	Build(ctx context.Context, task *domain.ContractReviewTask) (*domain.ReviewReport, error)
 }
 
+type ReportRenderer interface {
+	RenderMarkdown(ctx context.Context, task *domain.ContractReviewTask) (string, error)
+}
+
+type KnowledgeStore interface {
+	ClauseRetriever
+	PrecedentRetriever
+	ListKnowledge(ctx context.Context, filter domain.KnowledgeListFilter) ([]domain.KnowledgeSnippet, error)
+	UpsertKnowledge(ctx context.Context, category domain.KnowledgeCategory, snippet domain.KnowledgeSnippet) error
+	DeleteKnowledge(ctx context.Context, category domain.KnowledgeCategory, snippetID string) error
+	ReplaceKnowledge(ctx context.Context, catalog domain.KnowledgeCatalog) error
+	SummarizeKnowledge(ctx context.Context) (domain.KnowledgeSummary, error)
+}
+
 type TaskStore interface {
 	Save(ctx context.Context, task *domain.ContractReviewTask) error
 	Get(ctx context.Context, taskID string) (*domain.ContractReviewTask, error)
+	List(ctx context.Context, filter domain.ReviewListFilter) ([]domain.ReviewTaskSummary, error)
 }
 
 type CheckpointStore interface {
