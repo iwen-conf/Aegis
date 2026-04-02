@@ -42,3 +42,20 @@
 - Ran `gofmt -w $(find cmd internal -name '*.go' | sort)`.
 - Ran `go test ./...` successfully.
 - Verified live behavior with `go run ./cmd/aegis-api`, `GET /healthz`, `POST /v1/reviews`, and `POST /v1/reviews/{task_id}/resume`.
+
+## Eino Integration Plan
+
+- [x] Add the real `github.com/cloudwego/eino` dependency to the module.
+- [x] Replace the hand-written sequential review engine with a compiled Eino `compose.Graph`.
+- [x] Keep the existing API contract and tests passing after the orchestration swap.
+- [x] Upgrade the current linear Eino graph into the documented fan-out / fan-in topology.
+- [ ] Introduce real retriever, model, and persistence adapters behind the existing ports.
+
+## Eino Integration Review
+
+- Integrated `github.com/cloudwego/eino v0.8.6`.
+- Replaced the local sequential engine with a real Eino `compose.Graph` in `internal/workflow/review`.
+- Re-ran `go mod tidy`, `gofmt`, and `go test ./...` successfully after the integration.
+- Re-verified live behavior with health, create review, and resume review requests after the Eino swap.
+- Upgraded the graph from a linear chain to a real fan-out / fan-in topology: `rules -> legal/finance/business -> aggregate`.
+- Added a stronger service-level assertion to confirm all three specialist findings reach the aggregator after fan-in.
