@@ -57,3 +57,4 @@ data/postgres/
 data/redis/
 data/qdrant/
 data/milvus/
+.arc/

@@ -1,4 +1,4 @@
-.PHONY: help run test fmt build docker-build compose-up compose-down compose-logs health example-json example-upload example-high-risk example-runtime example-human-review example-dashboard example-demo-artifacts example-package-demo example-validate-demo submit-helper stage-audit
+.PHONY: help run test fmt build docker-build compose-up compose-down compose-logs health example-json example-upload example-high-risk example-runtime example-human-review example-dashboard example-demo-artifacts example-package-demo example-validate-demo submit-helper stage-audit web-install web-dev web-build
 
 BASE_URL ?= http://127.0.0.1:8080
 
@@ -24,6 +24,9 @@ help:
 	@echo "  make example-validate-demo - validate a packaged demo bundle"
 	@echo "  make submit-helper - print the recommended v0.1.4 submission path"
 	@echo "  make stage-audit   - map current worktree changes to the recommended commit groups"
+	@echo "  make web-install   - install frontend dependencies under web/"
+	@echo "  make web-dev       - start the Vue frontend"
+	@echo "  make web-build     - build the Vue frontend"
 
 run:
 	go run ./cmd/aegis-api
@@ -85,3 +88,12 @@ submit-helper:
 
 stage-audit:
 	./scripts/v0.1.4-stage-audit.sh
+
+web-install:
+	cd web && npm install
+
+web-dev:
+	cd web && npm run dev
+
+web-build:
+	cd web && npm run build
