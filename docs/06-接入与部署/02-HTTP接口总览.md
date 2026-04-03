@@ -7,6 +7,30 @@
 说明：健康检查  
 鉴权：不需要
 
+## 响应约定
+
+任务相关接口默认遵循以下返回结构：
+
+```json
+{
+  "message": "已返回当前审查结果。",
+  "data": {},
+  "runtime": {
+    "task_id": "review_xxx",
+    "status": "awaiting_human_review",
+    "current_stage": "human_review",
+    "needs_human_review": true,
+    "resume_action": "submit_human_review"
+  }
+}
+```
+
+说明：
+
+- `data` 承载任务详情、单任务结果或列表结果本体。
+- `runtime` 只出现在单任务类响应中，用于表达统一运行态。
+- 列表、版本链、人工复核队列和后台总览里的每个摘要项，在各自的 `data.items[*]`、`recent_items[*]`、`human_review_queue[*]` 下也带 `runtime` 快照。
+
 ## 审查接口
 
 ### `POST /v1/reviews`
@@ -48,10 +72,25 @@ JSON 字段：
 - `q`
 - `limit`
 
+返回特点：
+
+- `data.items[*]` 为任务摘要。
+- 每个摘要项都带 `runtime` 字段，可直接驱动列表页状态展示和下一步动作判断。
+
 ### `GET /v1/reviews/{taskID}`
 
 说明：查看任务详情  
 鉴权：不需要
+
+### `GET /v1/reviews/{taskID}/runtime`
+
+说明：查看任务统一运行态  
+鉴权：不需要
+
+适用场景：
+
+- 只想轮询当前状态，不需要重复拉整份任务详情。
+- 前端需要读取 `resume_action` 来决定是否展示人工处理入口。
 
 ### `GET /v1/reviews/{taskID}/timeline`
 
@@ -110,12 +149,20 @@ JSON 字段：
 
 - `limit`
 
+返回特点：
+
+- `recent_items[*]` 和 `human_review_queue[*]` 都带 `runtime` 快照。
+
 ### `GET /v1/admin/queues/human-review`
 
 说明：人工复核队列  
 查询参数：
 
 - `limit`
+
+返回特点：
+
+- `data.items[*].runtime.resume_action` 固定为 `submit_human_review`，可直接作为工作台待办动作。
 
 ### `GET /v1/admin/knowledge`
 

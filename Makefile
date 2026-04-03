@@ -1,4 +1,4 @@
-.PHONY: help run test fmt build docker-build compose-up compose-down compose-logs health example-json example-upload
+.PHONY: help run test fmt build docker-build compose-up compose-down compose-logs health example-json example-upload example-high-risk example-runtime example-human-review example-dashboard example-demo-artifacts example-package-demo example-validate-demo submit-helper stage-audit
 
 BASE_URL ?= http://127.0.0.1:8080
 
@@ -15,6 +15,15 @@ help:
 	@echo "  make health         - call /healthz"
 	@echo "  make example-json   - run the JSON create-review example"
 	@echo "  make example-upload - run the upload create-review example"
+	@echo "  make example-high-risk - create a high-risk review task example"
+	@echo "  make example-runtime - query runtime for TASK_ID=<task_id>"
+	@echo "  make example-human-review - run the full high-risk human-review roundtrip"
+	@echo "  make example-dashboard - view recent tasks and waiting human-review items"
+	@echo "  make example-demo-artifacts - capture a full human-review demo artifact bundle"
+	@echo "  make example-package-demo - package demo artifacts into a reusable bundle"
+	@echo "  make example-validate-demo - validate a packaged demo bundle"
+	@echo "  make submit-helper - print the recommended v0.1.4 submission path"
+	@echo "  make stage-audit   - map current worktree changes to the recommended commit groups"
 
 run:
 	go run ./cmd/aegis-api
@@ -48,3 +57,31 @@ example-json:
 
 example-upload:
 	./examples/http/03-create-review-upload.sh ./examples/http/sample.txt
+
+example-high-risk:
+	./examples/http/09-create-high-risk-json.sh
+
+example-runtime:
+	@if [ -z "$(TASK_ID)" ]; then echo "usage: make example-runtime TASK_ID=<task_id>"; exit 1; fi
+	./examples/http/08-get-runtime.sh "$(TASK_ID)"
+
+example-human-review:
+	./examples/http/11-human-review-roundtrip.sh
+
+example-dashboard:
+	./examples/http/12-runtime-dashboard-view.sh
+
+example-demo-artifacts:
+	./examples/http/13-capture-demo-artifacts.sh
+
+example-package-demo:
+	./examples/http/14-package-demo-bundle.sh
+
+example-validate-demo:
+	@if [ -z "$(BUNDLE_DIR)" ]; then ./examples/http/15-validate-demo-bundle.sh; else ./examples/http/15-validate-demo-bundle.sh "$(BUNDLE_DIR)"; fi
+
+submit-helper:
+	./scripts/v0.1.4-submit-helper.sh
+
+stage-audit:
+	./scripts/v0.1.4-stage-audit.sh
