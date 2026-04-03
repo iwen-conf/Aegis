@@ -6,7 +6,7 @@
 
 - 合同审查：`POST /v1/reviews`
 - 文件上传：支持 `.txt`、`.docx`、文本型 `.pdf`
-- 任务查询：详情、列表、时间线、版本链
+- 任务查询：详情、运行态、列表、时间线、版本链
 - 报告交付：结构化报告、JSON 导出、Markdown 导出
 - 人工复核：待复核队列、人工处理提交
 - 后台接口：总览、知识库管理
@@ -48,12 +48,27 @@ make compose-up
 - [环境变量与后端选择](./docs/06-接入与部署/01-环境变量与后端选择.md)
 - [HTTP 接口总览](./docs/06-接入与部署/02-HTTP接口总览.md)
 - [本地部署基线](./docs/06-接入与部署/03-本地部署基线.md)
+- [人工复核闭环演示](./docs/06-接入与部署/04-人工复核闭环演示.md)
+- [演示与验收清单](./docs/06-接入与部署/05-演示与验收清单.md)
+- [演示截图建议](./docs/06-接入与部署/06-演示截图建议.md)
+- [演示产物归档规则](./docs/06-接入与部署/07-演示产物归档规则.md)
+- [最终交付总览](./docs/06-接入与部署/08-最终交付总览.md)
+- [提交前检查清单](./docs/06-接入与部署/09-提交前检查清单.md)
 
 ## 示例请求
 
 - [HTTP 示例说明](./examples/http/README.md)
 - [JSON 创建审查任务](./examples/http/02-create-review-json.sh)
 - [文件上传审查任务](./examples/http/03-create-review-upload.sh)
+- [任务运行态查询](./examples/http/08-get-runtime.sh)
+- [高风险任务创建](./examples/http/09-create-high-risk-json.sh)
+- [人工复核提交](./examples/http/10-resume-review.sh)
+- [人工复核闭环脚本](./examples/http/11-human-review-roundtrip.sh)
+- [运行态队列视图](./examples/http/12-runtime-dashboard-view.sh)
+- [演示产物采集脚本](./examples/http/13-capture-demo-artifacts.sh)
+- [演示 bundle 打包脚本](./examples/http/14-package-demo-bundle.sh)
+- [v0.1.4 commit plan](./releases/v0.1.4-commit-plan.md)
+- [v0.1.4 PR 摘要](./releases/v0.1.4-pr-summary.md)
 - [后台总览请求](./examples/http/06-admin-overview.sh)
 - [知识库列表请求](./examples/http/07-knowledge-list.sh)
 
@@ -63,3 +78,4 @@ make compose-up
 - 写接口支持 `Idempotency-Key`。
 - 任务对象带 `version`，存储层已启用乐观并发保护。
 - 审查任务支持 `rerun` 创建新版本，并可按 `root_task_id` 查看版本链。
+- 单任务类响应会同时返回 `data` 和顶层 `runtime`；列表、版本链、人工复核队列和后台总览中的摘要项也带 `runtime` 快照。

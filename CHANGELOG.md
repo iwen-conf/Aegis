@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.4] - 2026-04-03
+
+### Added
+
+- Unified review runtime projection across task detail, task runtime, summary lists, queue views, and admin overview
+- Dedicated `GET /v1/reviews/{taskID}/runtime` endpoint
+- Stable review checkpoint ID helpers plus resume validation helpers
+- Queue/dashboard-style and human-review roundtrip HTTP example scripts
+- Demo artifact capture script and demo bundle template
+- Screenshot guidance and demo/acceptance checklist docs
+
+### Changed
+
+- Task-oriented HTTP responses now include a top-level `runtime` field while preserving the existing `data` payload
+- Review summaries now include a shared runtime snapshot
+- Human-review waiting tasks now keep `current_stage=human_review` until manual handling is completed
+- OpenAPI specs now describe shared response schemas instead of path-only descriptions
+
+### Reliability
+
+- Added checkpoint invalid / mismatch handling during manual resume
+- Added a sync test to keep the root OpenAPI spec and embedded HTTP spec aligned
+- Re-verified the full high-risk human-review roundtrip against a live local service
+
+### Documentation
+
+- Added human-review roundtrip guide, demo checklist, screenshot guidance, and updated examples/README navigation
+
 ## [0.1.3] - 2026-04-03
 
 ### Documentation
