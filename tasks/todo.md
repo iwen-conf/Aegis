@@ -488,3 +488,11 @@
 - Found and fixed a frontend data-source mismatch where the detail endpoint did not always include the report payload after human review, while the dedicated report endpoint remained available.
 - Updated the detail drawer to load the dedicated report endpoint so summary, result status, and download actions remain accurate before and after human review.
 - Verified new-version creation and version lineage against the live API, including a second revision linked to the original task.
+
+## Frontend Query Layer Review
+
+- Added `axios` and `@tanstack/vue-query` to the web workspace so requests and cache refresh behavior are managed by dedicated libraries instead of ad-hoc fetch state handling.
+- Mounted `VueQueryPlugin` at the frontend entry and configured the shared query client with conservative defaults for the current workspace.
+- Refactored the main workspace composable to move task lists, admin panels, task detail, version lineage, and report loading onto query keys plus targeted refetch paths.
+- Kept create, resume, rerun, and report download actions compatible with the existing UI while switching their request plumbing to the new axios-based API layer.
+- Rebuilt the Vite 8 frontend and ran a browser smoke check to confirm the workspace still loads with the new query layer.
