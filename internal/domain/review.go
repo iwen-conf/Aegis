@@ -9,6 +9,8 @@ import (
 var (
 	ErrReviewTaskNotFound   = errors.New("review task not found")
 	ErrCheckpointNotFound   = errors.New("checkpoint not found")
+	ErrCheckpointInvalid    = errors.New("review checkpoint invalid")
+	ErrCheckpointMismatch   = errors.New("review checkpoint mismatch")
 	ErrHumanReviewNotReady  = errors.New("review task is not waiting for human review")
 	ErrReportNotFound       = errors.New("review report not found")
 	ErrReviewSourceMissing  = errors.New("review source content not found")
@@ -46,6 +48,8 @@ const (
 	TaskStatusCompleted           TaskStatus = "completed"
 	TaskStatusFailed              TaskStatus = "failed"
 )
+
+const ResumeActionSubmitHumanReview = "submit_human_review"
 
 type ReviewStage string
 
@@ -243,22 +247,34 @@ type ReviewListFilter struct {
 }
 
 type ReviewTaskSummary struct {
-	TaskID           string       `json:"task_id"`
-	RootTaskID       string       `json:"root_task_id"`
-	ParentTaskID     string       `json:"parent_task_id,omitempty"`
-	Revision         int          `json:"revision"`
-	Version          int64        `json:"version"`
-	ContractName     string       `json:"contract_name"`
-	ContractType     ContractType `json:"contract_type"`
-	Status           TaskStatus   `json:"status"`
-	CurrentStage     ReviewStage  `json:"current_stage"`
-	NeedsHumanReview bool         `json:"needs_human_review"`
-	HighRiskCount    int          `json:"high_risk_count"`
-	MediumRiskCount  int          `json:"medium_risk_count"`
-	LowRiskCount     int          `json:"low_risk_count"`
-	ReportSummary    string       `json:"report_summary,omitempty"`
-	CreatedAt        time.Time    `json:"created_at"`
-	UpdatedAt        time.Time    `json:"updated_at"`
+	TaskID           string             `json:"task_id"`
+	RootTaskID       string             `json:"root_task_id"`
+	ParentTaskID     string             `json:"parent_task_id,omitempty"`
+	Revision         int                `json:"revision"`
+	Version          int64              `json:"version"`
+	ContractName     string             `json:"contract_name"`
+	ContractType     ContractType       `json:"contract_type"`
+	Status           TaskStatus         `json:"status"`
+	CurrentStage     ReviewStage        `json:"current_stage"`
+	NeedsHumanReview bool               `json:"needs_human_review"`
+	HighRiskCount    int                `json:"high_risk_count"`
+	MediumRiskCount  int                `json:"medium_risk_count"`
+	LowRiskCount     int                `json:"low_risk_count"`
+	ReportSummary    string             `json:"report_summary,omitempty"`
+	Runtime          ReviewRuntimeState `json:"runtime"`
+	CreatedAt        time.Time          `json:"created_at"`
+	UpdatedAt        time.Time          `json:"updated_at"`
+}
+
+type ReviewRuntimeState struct {
+	TaskID           string      `json:"task_id"`
+	Status           TaskStatus  `json:"status"`
+	CurrentStage     ReviewStage `json:"current_stage"`
+	NeedsHumanReview bool        `json:"needs_human_review"`
+	LastError        string      `json:"last_error,omitempty"`
+	CheckpointID     string      `json:"checkpoint_id,omitempty"`
+	ResumeAction     string      `json:"resume_action,omitempty"`
+	UpdatedAt        int64       `json:"updated_at_unix"`
 }
 
 type ReviewStatusCounts struct {
@@ -331,6 +347,7 @@ func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 		Status:           t.Status,
 		CurrentStage:     t.CurrentStage,
 		NeedsHumanReview: t.NeedsHumanReview,
+		Runtime:          ReviewRuntimeStateFromTask(t),
 		CreatedAt:        t.CreatedAt,
 		UpdatedAt:        t.UpdatedAt,
 	}
@@ -351,6 +368,30 @@ func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 	}
 
 	return summary
+}
+
+func ReviewRuntimeStateFromTask(task *ContractReviewTask) ReviewRuntimeState {
+	if task == nil {
+		return ReviewRuntimeState{}
+	}
+
+	return ReviewRuntimeState{
+		TaskID:           task.TaskID,
+		Status:           task.Status,
+		CurrentStage:     task.CurrentStage,
+		NeedsHumanReview: task.NeedsHumanReview,
+		LastError:        task.LastError,
+		CheckpointID:     task.CheckpointID,
+		ResumeAction:     reviewResumeAction(task.Status, task.CheckpointID),
+		UpdatedAt:        task.UpdatedAt.Unix(),
+	}
+}
+
+func reviewResumeAction(status TaskStatus, checkpointID string) string {
+	if status == TaskStatusAwaitingHumanReview && strings.TrimSpace(checkpointID) != "" {
+		return ResumeActionSubmitHumanReview
+	}
+	return ""
 }
 
 func (t *ContractReviewTask) AddEvent(eventType TaskEventType, stage ReviewStage, message string, metadata map[string]string) {

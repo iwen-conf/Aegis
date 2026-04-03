@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	adkrunner "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/runner"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/parser"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/reporter"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/rules"
@@ -91,8 +92,9 @@ func New() (*Application, error) {
 	}
 
 	reviewService := service.NewReviewService(reviewEngine, taskStore, idempotencyStore, reportBuilder)
+	reviewRunner := adkrunner.NewReviewRunner(reviewService)
 	knowledgeService := service.NewKnowledgeService(knowledgeStore)
-	handler := httptransport.NewHandler(logger, reviewService, knowledgeService, httptransport.AuthConfig{
+	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, httptransport.AuthConfig{
 		AdminBearerToken: cfg.AdminBearerToken,
 	})
 

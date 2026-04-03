@@ -1,3 +1,3 @@
 package checkpoint
 
-// Package checkpoint reserves ADK checkpoint integration for interrupt and resume handling.
+// Package checkpoint provides stable review checkpoint identifiers for interrupt and resume handling.

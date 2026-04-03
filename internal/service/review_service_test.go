@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	adkcheckpoint "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/checkpoint"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/alert"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/parser"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/reporter"
@@ -144,8 +145,24 @@ func TestCreateReviewWaitsForHumanReviewWhenHighRiskDetected(t *testing.T) {
 	if task.Status != domain.TaskStatusAwaitingHumanReview {
 		t.Fatalf("expected awaiting_human_review status, got %s", task.Status)
 	}
+	if task.CurrentStage != domain.StageHumanReview {
+		t.Fatalf("expected current stage %s, got %s", domain.StageHumanReview, task.CurrentStage)
+	}
 	if task.CheckpointID == "" {
 		t.Fatal("expected checkpoint id to be created")
+	}
+	ref, err := adkcheckpoint.ParseReviewID(task.CheckpointID)
+	if err != nil {
+		t.Fatalf("expected checkpoint id to be parseable, got error: %v", err)
+	}
+	if ref.TaskID != task.TaskID {
+		t.Fatalf("expected checkpoint task id %s, got %s", task.TaskID, ref.TaskID)
+	}
+	if ref.Revision != task.Revision {
+		t.Fatalf("expected checkpoint revision %d, got %d", task.Revision, ref.Revision)
+	}
+	if ref.Stage != domain.StageHumanReview {
+		t.Fatalf("expected checkpoint stage %s, got %s", domain.StageHumanReview, ref.Stage)
 	}
 	if task.Alert == nil {
 		t.Fatal("expected alert result to be created")
@@ -244,6 +261,12 @@ func TestListReviewsFiltersAndSorts(t *testing.T) {
 	if items[0].TaskID != second.TaskID {
 		t.Fatalf("expected newest filtered task %s, got %s", second.TaskID, items[0].TaskID)
 	}
+	if items[0].Runtime.TaskID != second.TaskID {
+		t.Fatalf("expected runtime task id %s, got %s", second.TaskID, items[0].Runtime.TaskID)
+	}
+	if items[0].Runtime.ResumeAction != "" {
+		t.Fatalf("expected empty resume action for completed task, got %s", items[0].Runtime.ResumeAction)
+	}
 }
 
 func TestExportReportMarkdown(t *testing.T) {
@@ -332,14 +355,30 @@ func TestGetTimelineReturnsWorkflowEvents(t *testing.T) {
 	}
 
 	foundReport := false
+	specialistAgents := make([]string, 0, 3)
 	for _, event := range events {
 		if event.Type == domain.TaskEventReportGenerated {
 			foundReport = true
-			break
+		}
+		if event.Type == domain.TaskEventSpecialistCompleted {
+			specialistAgents = append(specialistAgents, event.Metadata["agent"])
 		}
 	}
 	if !foundReport {
 		t.Fatal("expected report generated event in timeline")
+	}
+	if len(specialistAgents) != 3 {
+		t.Fatalf("expected three specialist completion events, got %d", len(specialistAgents))
+	}
+	expectedAgents := []string{
+		string(domain.SpecialistAgentLegal),
+		string(domain.SpecialistAgentFinance),
+		string(domain.SpecialistAgentBiz),
+	}
+	for index, agent := range expectedAgents {
+		if specialistAgents[index] != agent {
+			t.Fatalf("expected specialist event %d to be %s, got %s", index, agent, specialistAgents[index])
+		}
 	}
 }
 
@@ -584,6 +623,18 @@ func TestGetAdminOverviewReturnsStats(t *testing.T) {
 	if overview.ContractTypeCounts.NDA == 0 {
 		t.Fatal("expected nda task count")
 	}
+	if len(overview.RecentItems) == 0 {
+		t.Fatal("expected recent items in overview")
+	}
+	if overview.RecentItems[0].Runtime.TaskID == "" {
+		t.Fatal("expected overview recent item runtime snapshot")
+	}
+	if len(overview.HumanReviewQueue) == 0 {
+		t.Fatal("expected human review queue in overview")
+	}
+	if overview.HumanReviewQueue[0].Runtime.ResumeAction != domain.ResumeActionSubmitHumanReview {
+		t.Fatalf("expected human review queue resume action %s, got %s", domain.ResumeActionSubmitHumanReview, overview.HumanReviewQueue[0].Runtime.ResumeAction)
+	}
 }
 
 func TestListHumanReviewQueueReturnsOnlyPendingHumanTasks(t *testing.T) {
@@ -630,9 +681,15 @@ func TestListHumanReviewQueueReturnsOnlyPendingHumanTasks(t *testing.T) {
 	if queue[0].TaskID != pending.TaskID {
 		t.Fatalf("expected pending task %s to appear in queue, got %s", pending.TaskID, queue[0].TaskID)
 	}
+	if queue[0].Runtime.CurrentStage != domain.StageHumanReview {
+		t.Fatalf("expected queue runtime stage %s, got %s", domain.StageHumanReview, queue[0].Runtime.CurrentStage)
+	}
 	for _, item := range queue {
 		if item.Status != domain.TaskStatusAwaitingHumanReview {
 			t.Fatalf("expected only awaiting_human_review items, got %s", item.Status)
+		}
+		if item.Runtime.ResumeAction != domain.ResumeActionSubmitHumanReview {
+			t.Fatalf("expected resume action %s, got %s", domain.ResumeActionSubmitHumanReview, item.Runtime.ResumeAction)
 		}
 	}
 }

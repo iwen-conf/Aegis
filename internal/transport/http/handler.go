@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	adkrunner "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/runner"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/observability"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/service"
@@ -17,6 +18,7 @@ import (
 type Handler struct {
 	logger           *observability.Logger
 	reviewService    *service.ReviewService
+	reviewRunner     *adkrunner.ReviewRunner
 	knowledgeService *service.KnowledgeService
 	authConfig       AuthConfig
 }
@@ -24,6 +26,7 @@ type Handler struct {
 type responseEnvelope struct {
 	Message string `json:"message"`
 	Data    any    `json:"data,omitempty"`
+	Runtime any    `json:"runtime,omitempty"`
 }
 
 type createReviewRequest struct {
@@ -57,10 +60,11 @@ type resumeReviewRequest struct {
 	Notes    string `json:"notes"`
 }
 
-func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, knowledgeService *service.KnowledgeService, authConfig AuthConfig) *Handler {
+func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, reviewRunner *adkrunner.ReviewRunner, knowledgeService *service.KnowledgeService, authConfig AuthConfig) *Handler {
 	return &Handler{
 		logger:           logger,
 		reviewService:    reviewService,
+		reviewRunner:     reviewRunner,
 		knowledgeService: knowledgeService,
 		authConfig:       authConfig,
 	}
@@ -83,6 +87,7 @@ func (h *Handler) Routes() http.Handler {
 	reviewMux := http.NewServeMux()
 	reviewMux.HandleFunc("GET /v1/reviews", h.handleListReviews)
 	reviewMux.HandleFunc("POST /v1/reviews", h.handleCreateReview)
+	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/runtime", h.handleGetReviewRuntime)
 	reviewMux.HandleFunc("GET /v1/reviews/{taskID}", h.handleGetReview)
 	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/timeline", h.handleGetTimeline)
 	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/versions", h.handleListReviewVersions)
@@ -254,17 +259,14 @@ func (h *Handler) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.reviewService.CreateReview(r.Context(), request)
+	task, runtime, err := h.reviewRunner.Start(r.Context(), request)
 	if err != nil {
 		h.logger.Error("review.create_failed", "error", err)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, responseEnvelope{
-		Message: "审查任务已创建。",
-		Data:    task,
-	})
+	writeJSON(w, http.StatusCreated, taskResponseEnvelope("审查任务已创建。", task, runtime))
 }
 
 func parseCreateReviewRequest(r *http.Request) (domain.CreateReviewRequest, error) {
@@ -358,7 +360,19 @@ func (h *Handler) handleGetReview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, responseEnvelope{
 		Message: "已返回当前审查结果。",
 		Data:    task,
+		Runtime: adkrunner.RuntimeFromTask(task),
 	})
+}
+
+func (h *Handler) handleGetReviewRuntime(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("taskID")
+	runtime, err := h.reviewRunner.Runtime(r.Context(), taskID)
+	if err != nil {
+		h.writeDomainError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, runtimeResponseEnvelope("已返回当前任务运行状态。", runtime))
 }
 
 func (h *Handler) handleGetTimeline(w http.ResponseWriter, r *http.Request) {
@@ -433,7 +447,7 @@ func (h *Handler) handleResumeReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	task, err := h.reviewService.ResumeReview(r.Context(), taskID, domain.ResumeReviewRequest{
+	task, runtime, err := h.reviewRunner.Resume(r.Context(), taskID, domain.ResumeReviewRequest{
 		Reviewer:       request.Reviewer,
 		Action:         request.Action,
 		Notes:          request.Notes,
@@ -444,10 +458,7 @@ func (h *Handler) handleResumeReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
-		Message: "人工复核结果已记录。",
-		Data:    task,
-	})
+	writeJSON(w, http.StatusOK, taskResponseEnvelope("人工复核结果已记录。", task, runtime))
 }
 
 func (h *Handler) handleRerunReview(w http.ResponseWriter, r *http.Request) {
@@ -461,6 +472,7 @@ func (h *Handler) handleRerunReview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, responseEnvelope{
 		Message: "已创建新的审查版本。",
 		Data:    task,
+		Runtime: adkrunner.RuntimeFromTask(task),
 	})
 }
 
@@ -480,6 +492,10 @@ func (h *Handler) writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "当前任务暂不需要人工复核。")
 	case errors.Is(err, domain.ErrCheckpointNotFound):
 		writeError(w, http.StatusConflict, "当前任务缺少可恢复的复核记录。")
+	case errors.Is(err, domain.ErrCheckpointInvalid):
+		writeError(w, http.StatusConflict, "当前复核记录已无法继续处理，请重新发起审查。")
+	case errors.Is(err, domain.ErrCheckpointMismatch):
+		writeError(w, http.StatusConflict, "当前复核记录已失效，请刷新任务后重试。")
 	default:
 		h.logger.Error("review.request_failed", "error", err)
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -532,6 +548,22 @@ func writeJSON(w http.ResponseWriter, status int, payload responseEnvelope) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func taskResponseEnvelope(message string, task *domain.ContractReviewTask, runtime adkrunner.ReviewRuntime) responseEnvelope {
+	return responseEnvelope{
+		Message: message,
+		Data:    task,
+		Runtime: runtime,
+	}
+}
+
+func runtimeResponseEnvelope(message string, runtime adkrunner.ReviewRuntime) responseEnvelope {
+	return responseEnvelope{
+		Message: message,
+		Data:    runtime,
+		Runtime: runtime,
+	}
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

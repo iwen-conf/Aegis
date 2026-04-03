@@ -1,3 +1,3 @@
 package runner
 
-// Package runner reserves Eino ADK runner integration for execution lifecycle management.
+// Package runner provides review execution lifecycle helpers and runtime projections.

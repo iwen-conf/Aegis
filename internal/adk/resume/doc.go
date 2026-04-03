@@ -1,3 +1,3 @@
 package resume
 
-// Package resume reserves human-review resume helpers for future ADK-based recovery flows.
+// Package resume provides human-review resume helpers for ADK-based recovery flows.
