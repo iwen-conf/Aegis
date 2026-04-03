@@ -1,3 +1,3 @@
 package branch
 
-// Package branch reserves conditional routing logic for the Eino workflow layer.
+// Package branch provides conditional routing logic for the review workflow layer.

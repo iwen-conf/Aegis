@@ -1,3 +1,3 @@
 package mapping
 
-// Package mapping reserves field-mapping helpers for future Eino workflow definitions.
+// Package mapping centralizes review payload field keys and extraction helpers.
