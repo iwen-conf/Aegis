@@ -3,8 +3,8 @@ info:
   title: Aegis API
   version: 0.1.0
   description: >
-    Aegis contract review service API. Covers review execution, timeline,
-    versioning, report export, admin overview, and knowledge management.
+    Aegis contract review service API. Covers review execution, runtime state,
+    timeline, versioning, report export, admin overview, and knowledge management.
 servers:
   - url: http://127.0.0.1:8080
 paths:
@@ -14,50 +14,60 @@ paths:
       responses:
         "200":
           description: Service is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
   /v1/reviews:
     get:
       summary: List review tasks
       parameters:
         - in: query
           name: status
-          schema: { type: string }
+          schema:
+            $ref: "#/components/schemas/TaskStatus"
         - in: query
           name: contract_type
-          schema: { type: string }
+          schema:
+            $ref: "#/components/schemas/ContractType"
         - in: query
           name: q
-          schema: { type: string }
+          schema:
+            type: string
         - in: query
           name: limit
-          schema: { type: integer }
+          schema:
+            type: integer
       responses:
-        "200": { description: Review task list }
+        "200":
+          description: Review task list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewTaskListResponse"
     post:
       summary: Create review task
       parameters:
         - in: header
           name: Idempotency-Key
-          schema: { type: string }
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                contract_name: { type: string }
-                contract_type: { type: string }
-                content: { type: string }
+              $ref: "#/components/schemas/CreateReviewJSONRequest"
           multipart/form-data:
             schema:
-              type: object
-              properties:
-                contract_name: { type: string }
-                contract_type: { type: string }
-                file:
-                  type: string
-                  format: binary
+              $ref: "#/components/schemas/CreateReviewMultipartRequest"
       responses:
-        "201": { description: Review task created }
+        "201":
+          description: Review task created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewTaskResponse"
   /v1/reviews/{taskID}:
     get:
       summary: Get review task detail
@@ -65,9 +75,31 @@ paths:
         - in: path
           name: taskID
           required: true
-          schema: { type: string }
+          schema:
+            type: string
       responses:
-        "200": { description: Review task detail }
+        "200":
+          description: Review task detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewTaskResponse"
+  /v1/reviews/{taskID}/runtime:
+    get:
+      summary: Get review task runtime state
+      parameters:
+        - in: path
+          name: taskID
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Review task runtime
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewRuntimeResponse"
   /v1/reviews/{taskID}/timeline:
     get:
       summary: Get review task timeline
@@ -75,9 +107,15 @@ paths:
         - in: path
           name: taskID
           required: true
-          schema: { type: string }
+          schema:
+            type: string
       responses:
-        "200": { description: Timeline events }
+        "200":
+          description: Timeline events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimelineResponse"
   /v1/reviews/{taskID}/versions:
     get:
       summary: List task versions
@@ -85,9 +123,15 @@ paths:
         - in: path
           name: taskID
           required: true
-          schema: { type: string }
+          schema:
+            type: string
       responses:
-        "200": { description: Version lineage }
+        "200":
+          description: Version lineage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewTaskListResponse"
   /v1/reviews/{taskID}/report:
     get:
       summary: Get review report
@@ -95,9 +139,15 @@ paths:
         - in: path
           name: taskID
           required: true
-          schema: { type: string }
+          schema:
+            type: string
       responses:
-        "200": { description: Structured report }
+        "200":
+          description: Structured report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewReportResponse"
   /v1/reviews/{taskID}/report/export:
     get:
       summary: Export review report
@@ -105,12 +155,22 @@ paths:
         - in: path
           name: taskID
           required: true
-          schema: { type: string }
+          schema:
+            type: string
         - in: query
           name: format
-          schema: { type: string, enum: [json, markdown] }
+          schema:
+            $ref: "#/components/schemas/ReportFormat"
       responses:
-        "200": { description: Report export payload }
+        "200":
+          description: Report export file content
+          content:
+            application/json:
+              schema:
+                type: object
+            text/markdown:
+              schema:
+                type: string
   /v1/reviews/{taskID}/resume:
     post:
       summary: Submit human review decision
@@ -118,21 +178,25 @@ paths:
         - in: path
           name: taskID
           required: true
-          schema: { type: string }
+          schema:
+            type: string
         - in: header
           name: Idempotency-Key
-          schema: { type: string }
+          schema:
+            type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                reviewer: { type: string }
-                action: { type: string }
-                notes: { type: string }
+              $ref: "#/components/schemas/ResumeReviewRequest"
       responses:
-        "200": { description: Human review accepted }
+        "200":
+          description: Human review accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewTaskResponse"
   /v1/reviews/{taskID}/rerun:
     post:
       summary: Create new version from an existing task
@@ -140,12 +204,19 @@ paths:
         - in: path
           name: taskID
           required: true
-          schema: { type: string }
+          schema:
+            type: string
         - in: header
           name: Idempotency-Key
-          schema: { type: string }
+          schema:
+            type: string
       responses:
-        "201": { description: New review version created }
+        "201":
+          description: New review version created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewTaskResponse"
   /v1/admin/overview:
     get:
       summary: Admin overview
@@ -154,9 +225,15 @@ paths:
       parameters:
         - in: query
           name: limit
-          schema: { type: integer }
+          schema:
+            type: integer
       responses:
-        "200": { description: Admin overview payload }
+        "200":
+          description: Admin overview payload
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminOverviewResponse"
   /v1/admin/queues/human-review:
     get:
       summary: Human review queue
@@ -165,9 +242,15 @@ paths:
       parameters:
         - in: query
           name: limit
-          schema: { type: integer }
+          schema:
+            type: integer
       responses:
-        "200": { description: Human review queue }
+        "200":
+          description: Human review queue
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewTaskListResponse"
   /v1/admin/knowledge:
     get:
       summary: List knowledge snippets
@@ -176,29 +259,44 @@ paths:
       parameters:
         - in: query
           name: category
-          schema: { type: string }
+          schema:
+            $ref: "#/components/schemas/KnowledgeCategory"
         - in: query
           name: agent
-          schema: { type: string }
+          schema:
+            $ref: "#/components/schemas/SpecialistAgent"
         - in: query
           name: q
-          schema: { type: string }
+          schema:
+            type: string
         - in: query
           name: limit
-          schema: { type: integer }
+          schema:
+            type: integer
       responses:
-        "200": { description: Knowledge list }
+        "200":
+          description: Knowledge list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeListResponse"
     post:
       summary: Upsert knowledge snippet
       security:
         - bearerAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/UpsertKnowledgeRequest"
       responses:
-        "200": { description: Knowledge saved }
+        "200":
+          description: Knowledge saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyResponse"
   /v1/admin/knowledge/{snippetID}:
     delete:
       summary: Delete knowledge snippet
@@ -208,22 +306,30 @@ paths:
         - in: path
           name: snippetID
           required: true
-          schema: { type: string }
+          schema:
+            type: string
         - in: query
           name: category
-          schema: { type: string }
+          schema:
+            $ref: "#/components/schemas/KnowledgeCategory"
       responses:
-        "200": { description: Knowledge deleted }
+        "200":
+          description: Knowledge deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageOnlyResponse"
   /v1/admin/knowledge/import:
     post:
       summary: Import knowledge catalog
       security:
         - bearerAuth: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              type: object
+              $ref: "#/components/schemas/KnowledgeCatalog"
           multipart/form-data:
             schema:
               type: object
@@ -232,10 +338,517 @@ paths:
                   type: string
                   format: binary
       responses:
-        "200": { description: Knowledge imported }
+        "200":
+          description: Knowledge imported
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeImportResponse"
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: token
+  schemas:
+    MessageOnlyResponse:
+      type: object
+      properties:
+        message:
+          type: string
+    HealthResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            status:
+              type: string
+              enum: [ok]
+    ContractType:
+      type: string
+      enum:
+        - unknown
+        - software_development_agreement
+        - nda
+    TaskStatus:
+      type: string
+      enum:
+        - pending
+        - awaiting_human_review
+        - completed
+        - failed
+    ReviewStage:
+      type: string
+      enum:
+        - ingest
+        - parse
+        - rules
+        - specialist_review
+        - aggregate
+        - human_review
+        - report
+    ReportFormat:
+      type: string
+      enum:
+        - json
+        - markdown
+    RiskLevel:
+      type: string
+      enum:
+        - low
+        - medium
+        - high
+    SpecialistAgent:
+      type: string
+      enum:
+        - legal
+        - finance
+        - business
+        - system
+        - human_reviewer
+    KnowledgeCategory:
+      type: string
+      enum:
+        - clause
+        - precedent
+    ReviewRuntimeState:
+      type: object
+      properties:
+        task_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        current_stage:
+          $ref: "#/components/schemas/ReviewStage"
+        needs_human_review:
+          type: boolean
+        last_error:
+          type: string
+        checkpoint_id:
+          type: string
+        resume_action:
+          type: string
+          enum:
+            - submit_human_review
+        updated_at_unix:
+          type: integer
+          format: int64
+    RiskItem:
+      type: object
+      properties:
+        id:
+          type: string
+        clause_ref:
+          type: string
+        risk_level:
+          $ref: "#/components/schemas/RiskLevel"
+        title:
+          type: string
+        description:
+          type: string
+        recommendation:
+          type: string
+        source_agent:
+          $ref: "#/components/schemas/SpecialistAgent"
+        evidence_refs:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+    SpecialistFinding:
+      type: object
+      properties:
+        agent:
+          $ref: "#/components/schemas/SpecialistAgent"
+        summary:
+          type: string
+        risk_items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskItem"
+    AlertResult:
+      type: object
+      properties:
+        status:
+          type: string
+        message:
+          type: string
+        sent_at:
+          type: string
+          format: date-time
+    HumanReviewDecision:
+      type: object
+      properties:
+        action:
+          type: string
+        reviewer:
+          type: string
+        notes:
+          type: string
+        decided_at:
+          type: string
+          format: date-time
+    ReviewCounts:
+      type: object
+      properties:
+        high:
+          type: integer
+        medium:
+          type: integer
+        low:
+          type: integer
+    ReviewReport:
+      type: object
+      properties:
+        task_id:
+          type: string
+        summary:
+          type: string
+        recommended_next_step:
+          type: string
+        counts:
+          $ref: "#/components/schemas/ReviewCounts"
+        risk_items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskItem"
+        human_review_applied:
+          type: boolean
+        generated_at:
+          type: string
+          format: date-time
+    TaskEvent:
+      type: object
+      properties:
+        type:
+          type: string
+        stage:
+          $ref: "#/components/schemas/ReviewStage"
+        message:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+    ContractReviewTask:
+      type: object
+      properties:
+        task_id:
+          type: string
+        root_task_id:
+          type: string
+        parent_task_id:
+          type: string
+        revision:
+          type: integer
+        version:
+          type: integer
+          format: int64
+        checkpoint_id:
+          type: string
+        contract_name:
+          type: string
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        current_stage:
+          $ref: "#/components/schemas/ReviewStage"
+        original_text:
+          type: string
+        blocks:
+          type: object
+          additionalProperties:
+            type: string
+        validation_errors:
+          type: array
+          items:
+            type: string
+        rule_hits:
+          type: array
+          items:
+            type: string
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpecialistFinding"
+        risk_items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RiskItem"
+        needs_human_review:
+          type: boolean
+        pending_questions:
+          type: array
+          items:
+            type: string
+        alert:
+          $ref: "#/components/schemas/AlertResult"
+        human_decision:
+          $ref: "#/components/schemas/HumanReviewDecision"
+        report:
+          $ref: "#/components/schemas/ReviewReport"
+        timeline:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskEvent"
+        last_error:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ReviewTaskSummary:
+      type: object
+      properties:
+        task_id:
+          type: string
+        root_task_id:
+          type: string
+        parent_task_id:
+          type: string
+        revision:
+          type: integer
+        version:
+          type: integer
+          format: int64
+        contract_name:
+          type: string
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        current_stage:
+          $ref: "#/components/schemas/ReviewStage"
+        needs_human_review:
+          type: boolean
+        high_risk_count:
+          type: integer
+        medium_risk_count:
+          type: integer
+        low_risk_count:
+          type: integer
+        report_summary:
+          type: string
+        runtime:
+          $ref: "#/components/schemas/ReviewRuntimeState"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ReviewStatusCounts:
+      type: object
+      properties:
+        total:
+          type: integer
+        pending:
+          type: integer
+        awaiting_human_review:
+          type: integer
+        completed:
+          type: integer
+        failed:
+          type: integer
+    ReviewContractTypeCounts:
+      type: object
+      properties:
+        software_development_agreement:
+          type: integer
+        nda:
+          type: integer
+        unknown:
+          type: integer
+    ReviewAdminOverview:
+      type: object
+      properties:
+        status_counts:
+          $ref: "#/components/schemas/ReviewStatusCounts"
+        contract_type_counts:
+          $ref: "#/components/schemas/ReviewContractTypeCounts"
+        recent_items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewTaskSummary"
+        human_review_queue:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewTaskSummary"
+        generated_at:
+          type: string
+          format: date-time
+    KnowledgeSnippet:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        source:
+          type: string
+        summary:
+          type: string
+        content:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        agent:
+          $ref: "#/components/schemas/SpecialistAgent"
+    KnowledgeCatalog:
+      type: object
+      properties:
+        clauses:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeSnippet"
+        precedents:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeSnippet"
+    KnowledgeSummary:
+      type: object
+      properties:
+        clause_count:
+          type: integer
+        precedent_count:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
+    CreateReviewJSONRequest:
+      type: object
+      properties:
+        contract_name:
+          type: string
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        content:
+          type: string
+    CreateReviewMultipartRequest:
+      type: object
+      properties:
+        contract_name:
+          type: string
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        file:
+          type: string
+          format: binary
+    ResumeReviewRequest:
+      type: object
+      properties:
+        reviewer:
+          type: string
+        action:
+          type: string
+        notes:
+          type: string
+    UpsertKnowledgeRequest:
+      type: object
+      properties:
+        category:
+          $ref: "#/components/schemas/KnowledgeCategory"
+        snippet:
+          $ref: "#/components/schemas/KnowledgeSnippet"
+    ReviewTaskListData:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewTaskSummary"
+        count:
+          type: integer
+    TimelineData:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskEvent"
+        count:
+          type: integer
+    KnowledgeListData:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeSnippet"
+        count:
+          type: integer
+        summary:
+          $ref: "#/components/schemas/KnowledgeSummary"
+    ReviewTaskResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/ContractReviewTask"
+        runtime:
+          $ref: "#/components/schemas/ReviewRuntimeState"
+    ReviewRuntimeResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/ReviewRuntimeState"
+        runtime:
+          $ref: "#/components/schemas/ReviewRuntimeState"
+    ReviewTaskListResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/ReviewTaskListData"
+    TimelineResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/TimelineData"
+    ReviewReportResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/ReviewReport"
+    AdminOverviewResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/ReviewAdminOverview"
+    KnowledgeListResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/KnowledgeListData"
+    KnowledgeImportResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/KnowledgeSummary"
