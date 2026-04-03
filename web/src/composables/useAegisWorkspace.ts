@@ -1,9 +1,10 @@
-import { computed, reactive, ref } from 'vue'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ElMessage } from 'element-plus'
+import { computed, reactive, ref, toRef, watch, watchEffect } from 'vue'
 
 import {
-  createReviewFromText,
   createReviewFromFile,
+  createReviewFromText,
   exportReviewReport,
   getAdminOverview,
   getErrorMessage,
@@ -75,21 +76,18 @@ function triggerDownload(blob: Blob, fileName: string) {
 }
 
 export function useAegisWorkspace() {
+  const queryClient = useQueryClient()
+
   const baseUrl = ref(readStoredValue(BASE_URL_STORAGE_KEY, import.meta.env.VITE_AEGIS_BASE_URL ?? ''))
   const adminToken = ref(
     readStoredValue(ADMIN_TOKEN_STORAGE_KEY, import.meta.env.VITE_AEGIS_ADMIN_TOKEN ?? ''),
   )
 
-  const health = ref<HealthPayload | null>(null)
-  const overview = ref<ReviewAdminOverview | null>(null)
-  const recentTasks = ref<ReviewTaskSummary[]>([])
-  const knowledgeSnippets = ref<KnowledgeSnippet[]>([])
-  const knowledgeSummary = ref<KnowledgeSummary | null>(null)
-  const selectedTask = ref<ContractReviewTask | null>(null)
-  const taskVersions = ref<ReviewTaskSummary[]>([])
   const detailOpen = ref(false)
   const lastRefreshAt = ref<Date | null>(null)
   const activeDetailTaskID = ref('')
+  const manualRefreshPending = ref(false)
+  const currentDownloadFormat = ref<ReportFormat | null>(null)
 
   const reviewFilters = reactive<{
     q: string
@@ -128,39 +126,32 @@ export function useAegisWorkspace() {
     rerun: false,
   })
 
-  const workspaceError = ref('')
-  const adminError = ref('')
-  const detailError = ref('')
-  const versionsError = ref('')
+  const normalizedBaseUrl = computed(() => baseUrl.value.trim())
+  const normalizedAdminToken = computed(() => adminToken.value.trim())
+  const reviewQueryText = computed(() => reviewFilters.q.trim())
+  const reviewStatus = toRef(reviewFilters, 'status')
+  const knowledgeQueryText = computed(() => knowledgeFilters.q.trim())
+  const knowledgeCategory = toRef(knowledgeFilters, 'category')
 
   const config = computed<WorkspaceConfig>(() => ({
-    baseUrl: baseUrl.value.trim(),
-    adminToken: adminToken.value.trim(),
+    baseUrl: normalizedBaseUrl.value,
+    adminToken: normalizedAdminToken.value,
   }))
 
-  const hasAdminToken = computed(() => adminToken.value.trim().length > 0)
-  const reportReady = computed(
-    () =>
-      Boolean(
-        selectedTask.value?.report?.summary?.trim() ||
-          selectedTask.value?.report?.recommended_next_step?.trim() ||
-          selectedTask.value?.report?.risk_items?.length,
-      ),
-  )
-  const canStartNewVersion = computed(() => {
-    if (!selectedTask.value?.task_id) {
-      return false
-    }
+  const hasAdminToken = computed(() => normalizedAdminToken.value.length > 0)
+  const detailEnabled = computed(() => activeDetailTaskID.value.trim().length > 0)
 
-    if (!selectedTask.value.original_text?.trim()) {
-      return false
-    }
-
-    return (
-      selectedTask.value.status !== 'pending' &&
-      selectedTask.value.status !== 'awaiting_human_review'
-    )
-  })
+  const workspaceQueryKey = ['workspace', normalizedBaseUrl, reviewQueryText, reviewStatus] as const
+  const adminQueryKey = [
+    'admin-panels',
+    normalizedBaseUrl,
+    normalizedAdminToken,
+    knowledgeQueryText,
+    knowledgeCategory,
+  ] as const
+  const taskDetailQueryKey = ['task-detail', normalizedBaseUrl, activeDetailTaskID] as const
+  const taskVersionsQueryKey = ['task-versions', normalizedBaseUrl, activeDetailTaskID] as const
+  const taskReportQueryKey = ['task-report', normalizedBaseUrl, activeDetailTaskID] as const
 
   function syncHumanReviewForm(task: ContractReviewTask) {
     if (task.human_decision?.reviewer?.trim()) {
@@ -176,197 +167,294 @@ export function useAegisWorkspace() {
     }
   }
 
-  async function loadTaskVersions(taskID: string) {
-    loading.versions = true
-    versionsError.value = ''
-
-    try {
-      const response = await listReviewVersions(config.value, taskID)
-      if (activeDetailTaskID.value !== taskID) {
-        return
-      }
-
-      taskVersions.value = response.data.items ?? []
-    } catch (error) {
-      if (activeDetailTaskID.value !== taskID) {
-        return
-      }
-
-      taskVersions.value = []
-      versionsError.value = getErrorMessage(error)
-    } finally {
-      if (activeDetailTaskID.value === taskID) {
-        loading.versions = false
-      }
-    }
-  }
-
-  async function loadTaskReport(taskID: string) {
-    loading.report = true
-
-    try {
-      const response = await getReviewReport(config.value, taskID)
-      if (activeDetailTaskID.value !== taskID || !selectedTask.value) {
-        return
-      }
-
-      selectedTask.value = {
-        ...selectedTask.value,
-        report: response.data,
-      }
-    } catch (error) {
-      if (activeDetailTaskID.value !== taskID || !selectedTask.value) {
-        return
-      }
-
-      if (hasResponseStatus(error, 404)) {
-        selectedTask.value = {
-          ...selectedTask.value,
-          report: undefined,
-        }
-        return
-      }
-
-      detailError.value = getErrorMessage(error)
-    } finally {
-      if (activeDetailTaskID.value === taskID) {
-        loading.report = false
-      }
-    }
-  }
-
-  async function loadHealthAndRecentTasks() {
-    loading.recent = true
-    workspaceError.value = ''
-
-    try {
+  const workspaceQuery = useQuery({
+    queryKey: workspaceQueryKey,
+    queryFn: async () => {
       const [healthResponse, reviewResponse] = await Promise.all([
         getHealth(config.value),
         listReviews(config.value, {
           limit: 8,
-          q: reviewFilters.q.trim() || undefined,
-          status: reviewFilters.status,
+          q: reviewQueryText.value || undefined,
+          status: reviewStatus.value,
         }),
       ])
 
-      health.value = healthResponse.data
-      recentTasks.value = reviewResponse.data.items ?? []
-    } catch (error) {
-      workspaceError.value = getErrorMessage(error)
-    } finally {
-      loading.recent = false
-    }
-  }
+      return {
+        health: healthResponse.data,
+        recentTasks: reviewResponse.data.items ?? [],
+      }
+    },
+  })
 
-  async function loadAdminPanels() {
-    if (!hasAdminToken.value) {
-      overview.value = null
-      knowledgeSnippets.value = []
-      knowledgeSummary.value = null
-      adminError.value = ''
-      return
-    }
-
-    loading.admin = true
-    loading.knowledge = true
-    adminError.value = ''
-
-    try {
+  const adminQuery = useQuery({
+    queryKey: adminQueryKey,
+    enabled: hasAdminToken,
+    queryFn: async () => {
       const [overviewResponse, knowledgeResponse] = await Promise.all([
         getAdminOverview(config.value, 8),
         listKnowledge(config.value, {
           limit: 8,
-          q: knowledgeFilters.q.trim() || undefined,
-          category: knowledgeFilters.category,
+          q: knowledgeQueryText.value || undefined,
+          category: knowledgeCategory.value,
         }),
       ])
 
-      overview.value = overviewResponse.data
-      knowledgeSnippets.value = knowledgeResponse.data.items ?? []
-      knowledgeSummary.value = knowledgeResponse.data.summary ?? null
-    } catch (error) {
-      adminError.value = getErrorMessage(error)
+      return {
+        overview: overviewResponse.data,
+        knowledgeSnippets: knowledgeResponse.data.items ?? [],
+        knowledgeSummary: knowledgeResponse.data.summary ?? null,
+      }
+    },
+  })
+
+  const taskDetailQuery = useQuery({
+    queryKey: taskDetailQueryKey,
+    enabled: detailEnabled,
+    queryFn: async () => {
+      const response = await getTaskDetail(config.value, activeDetailTaskID.value)
+      return response.data
+    },
+  })
+
+  const taskVersionsQuery = useQuery({
+    queryKey: taskVersionsQueryKey,
+    enabled: detailEnabled,
+    queryFn: async () => {
+      const response = await listReviewVersions(config.value, activeDetailTaskID.value)
+      return response.data.items ?? []
+    },
+  })
+
+  const taskReportQuery = useQuery({
+    queryKey: taskReportQueryKey,
+    enabled: detailEnabled,
+    queryFn: async () => {
+      try {
+        const response = await getReviewReport(config.value, activeDetailTaskID.value)
+        return response.data
+      } catch (error) {
+        if (hasResponseStatus(error, 404)) {
+          return null
+        }
+
+        throw error
+      }
+    },
+  })
+
+  const createReviewMutation = useMutation({
+    mutationFn: (submission: CreateReviewSubmission) =>
+      submission.mode === 'text'
+        ? createReviewFromText(config.value, submission)
+        : createReviewFromFile(config.value, submission),
+  })
+
+  const submitDecisionMutation = useMutation({
+    mutationFn: ({
+      taskID,
+      submission,
+    }: {
+      taskID: string
+      submission: HumanReviewSubmission
+    }) => submitHumanReview(config.value, taskID, submission),
+  })
+
+  const rerunReviewMutation = useMutation({
+    mutationFn: (taskID: string) => rerunReview(config.value, taskID),
+  })
+
+  const downloadReportMutation = useMutation({
+    mutationFn: ({
+      taskID,
+      format,
+    }: {
+      taskID: string
+      format: ReportFormat
+    }) => exportReviewReport(config.value, taskID, format),
+  })
+
+  const health = computed<HealthPayload | null>(() => workspaceQuery.data.value?.health ?? null)
+  const recentTasks = computed<ReviewTaskSummary[]>(() => workspaceQuery.data.value?.recentTasks ?? [])
+  const overview = computed<ReviewAdminOverview | null>(() =>
+    hasAdminToken.value ? adminQuery.data.value?.overview ?? null : null,
+  )
+  const knowledgeSnippets = computed<KnowledgeSnippet[]>(() =>
+    hasAdminToken.value ? adminQuery.data.value?.knowledgeSnippets ?? [] : [],
+  )
+  const knowledgeSummary = computed<KnowledgeSummary | null>(() =>
+    hasAdminToken.value ? adminQuery.data.value?.knowledgeSummary ?? null : null,
+  )
+  const taskVersions = computed<ReviewTaskSummary[]>(() => taskVersionsQuery.data.value ?? [])
+  const selectedTask = computed<ContractReviewTask | null>(() => {
+    const task = taskDetailQuery.data.value ?? null
+    if (!task) {
+      return null
+    }
+
+    if (!taskReportQuery.isSuccess.value) {
+      return task
+    }
+
+    return {
+      ...task,
+      report: taskReportQuery.data.value ?? undefined,
+    }
+  })
+
+  const workspaceError = computed(() =>
+    workspaceQuery.error.value ? getErrorMessage(workspaceQuery.error.value) : '',
+  )
+  const adminError = computed(() =>
+    hasAdminToken.value && adminQuery.error.value ? getErrorMessage(adminQuery.error.value) : '',
+  )
+  const detailError = computed(() => {
+    if (taskDetailQuery.error.value) {
+      return getErrorMessage(taskDetailQuery.error.value)
+    }
+
+    if (taskReportQuery.error.value) {
+      return getErrorMessage(taskReportQuery.error.value)
+    }
+
+    return ''
+  })
+  const versionsError = computed(() =>
+    taskVersionsQuery.error.value ? getErrorMessage(taskVersionsQuery.error.value) : '',
+  )
+
+  const reportReady = computed(
+    () =>
+      Boolean(
+        selectedTask.value?.report?.summary?.trim() ||
+          selectedTask.value?.report?.recommended_next_step?.trim() ||
+          selectedTask.value?.report?.risk_items?.length,
+      ),
+  )
+
+  const canStartNewVersion = computed(() => {
+    if (!selectedTask.value?.task_id) {
+      return false
+    }
+
+    if (!selectedTask.value.original_text?.trim()) {
+      return false
+    }
+
+    return (
+      selectedTask.value.status !== 'pending' &&
+      selectedTask.value.status !== 'awaiting_human_review'
+    )
+  })
+
+  watch(
+    () => taskDetailQuery.data.value,
+    (task) => {
+      if (task) {
+        syncHumanReviewForm(task)
+      }
+    },
+  )
+
+  watch(
+    [
+      () => workspaceQuery.dataUpdatedAt.value,
+      () => adminQuery.dataUpdatedAt.value,
+      () => taskDetailQuery.dataUpdatedAt.value,
+    ],
+    (timestamps) => {
+      if (timestamps.some((timestamp) => timestamp > 0)) {
+        lastRefreshAt.value = new Date()
+      }
+    },
+  )
+
+  watchEffect(() => {
+    loading.workspace = manualRefreshPending.value
+    loading.recent = workspaceQuery.isPending.value || workspaceQuery.isFetching.value
+    loading.admin =
+      hasAdminToken.value && (adminQuery.isPending.value || adminQuery.isFetching.value)
+    loading.knowledge = loading.admin
+    loading.detail =
+      detailEnabled.value && (taskDetailQuery.isPending.value || taskDetailQuery.isFetching.value)
+    loading.report =
+      detailEnabled.value && (taskReportQuery.isPending.value || taskReportQuery.isFetching.value)
+    loading.versions =
+      detailEnabled.value &&
+      (taskVersionsQuery.isPending.value || taskVersionsQuery.isFetching.value)
+    loading.create = createReviewMutation.isPending.value
+    loading.human = submitDecisionMutation.isPending.value
+    loading.rerun = rerunReviewMutation.isPending.value
+    loading.exportJson =
+      downloadReportMutation.isPending.value && currentDownloadFormat.value === 'json'
+    loading.exportMarkdown =
+      downloadReportMutation.isPending.value && currentDownloadFormat.value === 'markdown'
+  })
+
+  async function refreshWorkspace() {
+    manualRefreshPending.value = true
+
+    try {
+      await Promise.all([
+        workspaceQuery.refetch(),
+        hasAdminToken.value ? adminQuery.refetch() : Promise.resolve(),
+      ])
+      lastRefreshAt.value = new Date()
     } finally {
-      loading.admin = false
-      loading.knowledge = false
+      manualRefreshPending.value = false
     }
   }
 
-  async function refreshWorkspace() {
-    loading.workspace = true
-    await Promise.all([loadHealthAndRecentTasks(), loadAdminPanels()])
+  async function loadHealthAndRecentTasks() {
+    await workspaceQuery.refetch()
     lastRefreshAt.value = new Date()
-    loading.workspace = false
   }
 
   async function loadKnowledgeOnly() {
-    await loadAdminPanels()
+    if (!hasAdminToken.value) {
+      lastRefreshAt.value = new Date()
+      return
+    }
+
+    await adminQuery.refetch()
     lastRefreshAt.value = new Date()
   }
 
   async function openTaskDetail(taskID: string) {
     activeDetailTaskID.value = taskID
-    loading.detail = true
-    detailError.value = ''
     detailOpen.value = true
-    taskVersions.value = []
-    versionsError.value = ''
-    loading.versions = true
-    loading.report = true
 
-    try {
-      const response = await getTaskDetail(config.value, taskID)
-      if (activeDetailTaskID.value !== taskID) {
-        return
-      }
-
-      selectedTask.value = response.data
-      syncHumanReviewForm(response.data)
-      void loadTaskVersions(taskID)
-      void loadTaskReport(taskID)
-    } catch (error) {
-      if (activeDetailTaskID.value !== taskID) {
-        return
-      }
-
-      detailError.value = getErrorMessage(error)
-      selectedTask.value = null
-      taskVersions.value = []
-      loading.versions = false
-      loading.report = false
-    } finally {
-      if (activeDetailTaskID.value === taskID) {
-        loading.detail = false
-      }
-    }
+    await Promise.all([
+      taskDetailQuery.refetch(),
+      taskVersionsQuery.refetch(),
+      taskReportQuery.refetch(),
+    ])
   }
 
   async function submitReview(submission: CreateReviewSubmission) {
-    loading.create = true
-
     try {
-      const response =
-        submission.mode === 'text'
-          ? await createReviewFromText(config.value, submission)
-          : await createReviewFromFile(config.value, submission)
+      const response = await createReviewMutation.mutateAsync(submission)
+      const nextTaskID = response.data.task_id
 
-      selectedTask.value = response.data
-      detailOpen.value = true
-      if (response.data.task_id) {
-        activeDetailTaskID.value = response.data.task_id
-        taskVersions.value = []
-        void loadTaskVersions(response.data.task_id)
-        void loadTaskReport(response.data.task_id)
+      if (nextTaskID) {
+        detailOpen.value = true
+        activeDetailTaskID.value = nextTaskID
+        queryClient.setQueryData(taskDetailQueryKey, response.data)
+        await Promise.all([
+          workspaceQuery.refetch(),
+          hasAdminToken.value ? adminQuery.refetch() : Promise.resolve(),
+          taskDetailQuery.refetch(),
+          taskVersionsQuery.refetch(),
+          taskReportQuery.refetch(),
+        ])
+      } else {
+        await refreshWorkspace()
       }
 
-      await refreshWorkspace()
       ElMessage.success('合同已提交，页面已同步最新进度。')
       return response.data
     } catch (error) {
       ElMessage.error(getErrorMessage(error))
       throw error
-    } finally {
-      loading.create = false
     }
   }
 
@@ -375,20 +463,26 @@ export function useAegisWorkspace() {
       return
     }
 
-    loading.human = true
-
     try {
-      const taskID = selectedTask.value.task_id
-      const response = await submitHumanReview(config.value, taskID, humanReviewForm)
-      selectedTask.value = response.data
+      const response = await submitDecisionMutation.mutateAsync({
+        taskID: selectedTask.value.task_id,
+        submission: { ...humanReviewForm },
+      })
+
+      queryClient.setQueryData(taskDetailQueryKey, response.data)
       syncHumanReviewForm(response.data)
-      await Promise.all([loadTaskVersions(taskID), loadTaskReport(taskID)])
-      await refreshWorkspace()
+
+      await Promise.all([
+        workspaceQuery.refetch(),
+        hasAdminToken.value ? adminQuery.refetch() : Promise.resolve(),
+        taskDetailQuery.refetch(),
+        taskVersionsQuery.refetch(),
+        taskReportQuery.refetch(),
+      ])
+
       ElMessage.success('处理结论已提交，合同状态已更新。')
     } catch (error) {
       ElMessage.error(getErrorMessage(error))
-    } finally {
-      loading.human = false
     }
   }
 
@@ -397,17 +491,19 @@ export function useAegisWorkspace() {
       return
     }
 
-    const loadingKey = format === 'json' ? 'exportJson' : 'exportMarkdown'
-    loading[loadingKey] = true
+    currentDownloadFormat.value = format
 
     try {
-      const result = await exportReviewReport(config.value, selectedTask.value.task_id, format)
+      const result = await downloadReportMutation.mutateAsync({
+        taskID: selectedTask.value.task_id,
+        format,
+      })
       triggerDownload(result.blob, result.fileName)
       ElMessage.success(format === 'json' ? '结构化结果已开始下载。' : '可读报告已开始下载。')
     } catch (error) {
       ElMessage.error(getErrorMessage(error))
     } finally {
-      loading[loadingKey] = false
+      currentDownloadFormat.value = null
     }
   }
 
@@ -416,25 +512,29 @@ export function useAegisWorkspace() {
       return
     }
 
-    loading.rerun = true
-
     try {
-      const response = await rerunReview(config.value, selectedTask.value.task_id)
+      const response = await rerunReviewMutation.mutateAsync(selectedTask.value.task_id)
       const nextTaskID = response.data.task_id
 
-      await refreshWorkspace()
+      await Promise.all([
+        workspaceQuery.refetch(),
+        hasAdminToken.value ? adminQuery.refetch() : Promise.resolve(),
+      ])
 
       if (nextTaskID) {
-        await openTaskDetail(nextTaskID)
-      } else {
-        selectedTask.value = response.data
+        detailOpen.value = true
+        activeDetailTaskID.value = nextTaskID
+        queryClient.setQueryData(taskDetailQueryKey, response.data)
+        await Promise.all([
+          taskDetailQuery.refetch(),
+          taskVersionsQuery.refetch(),
+          taskReportQuery.refetch(),
+        ])
       }
 
       ElMessage.success('已创建新的审查版本，页面已切换到最新结果。')
     } catch (error) {
       ElMessage.error(getErrorMessage(error))
-    } finally {
-      loading.rerun = false
     }
   }
 
@@ -459,6 +559,8 @@ export function useAegisWorkspace() {
     lastRefreshAt,
     loading,
     downloadSelectedReport,
+    loadHealthAndRecentTasks,
+    loadKnowledgeOnly,
     openTaskDetail,
     overview,
     reportReady,
@@ -474,7 +576,5 @@ export function useAegisWorkspace() {
     canStartNewVersion,
     versionsError,
     workspaceError,
-    loadHealthAndRecentTasks,
-    loadKnowledgeOnly,
   }
 }

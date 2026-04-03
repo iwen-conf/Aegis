@@ -11,7 +11,7 @@ import {
   Tickets,
   WarnTriangleFilled,
 } from '@element-plus/icons-vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 
 import MetricCard from '@/components/MetricCard.vue'
 import ReviewComposer from '@/components/ReviewComposer.vue'
@@ -178,10 +178,6 @@ async function handleResumeTask(taskID: string) {
   detailTab.value = 'summary'
   await workspace.openTaskDetail(taskID)
 }
-
-onMounted(() => {
-  void workspace.refreshWorkspace()
-})
 </script>
 
 <template>
