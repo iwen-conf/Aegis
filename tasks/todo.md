@@ -448,3 +448,43 @@
 - Added `CHANGELOG.md` with a `0.1.0` milestone entry.
 - Grouped the current delivery into Added, Changed, Reliability, and Documentation sections.
 - Verified the changelog file exists and contains the expected release summary.
+
+## Frontend Workspace Plan
+
+- [x] Scaffold a standalone Vue 3 + Vite + Element Plus + Element Plus Icons + Tailwind frontend under `web/`.
+- [x] Build a contract review workspace covering overview, recent tasks, human review queue, create task, and knowledge views.
+- [x] Refine shared UI components and page states so loading, empty, and error experiences are clear and polished.
+- [x] Run a production build and document how to start the frontend locally.
+
+## Frontend Workspace Review
+
+- Added a new `web/` frontend workspace powered by Vue 3, Vite, Element Plus, Element Plus Icons, and Tailwind CSS.
+- Built a customer-facing contract review page with overview metrics, create-review flow, recent tasks, human-review queue, knowledge list, and a task detail drawer.
+- Added a shared API layer, typed domain models, and reusable UI building blocks for status badges, tables, section panels, and metric cards.
+- Refined the Element Plus usage from full import to on-demand component loading so the production bundle stays materially smaller.
+- Added `make web-install`, `make web-dev`, and `make web-build`, and replaced the template README in `web/` with repository-specific usage guidance.
+- Verified the frontend with `cd web && npm run build`.
+- Re-ran `go test ./...` and confirmed the existing Go service still passes after the repo-level changes.
+
+## Frontend Delivery Follow-up Plan
+
+- [x] Add frontend API support for report download, version history, and creating a new review version from a finished task.
+- [x] Extend the task detail drawer with a customer-facing delivery area that explains available downloads and next actions.
+- [x] Surface version lineage in the drawer so users can move between revisions without leaving the workspace.
+- [x] Rebuild the Vite 8 frontend and record the follow-up review notes.
+
+## Frontend Delivery Follow-up Review
+
+- Extended the frontend API layer with report download, version lineage lookup, and finished-task new-version actions.
+- Updated the workspace state management so the detail drawer can load historical versions, start downloads, and switch to a newly created version in place.
+- Added a customer-facing delivery section inside the task detail drawer with download actions, availability guidance, and a clickable version list.
+- Kept the visible copy focused on outcomes and next steps instead of exposing transport or backend terminology.
+- Verified the follow-up changes with `cd web && npm run build` on the Vite 8 frontend.
+
+## Frontend Integration Review
+
+- Started the local backend and Vite frontend in managed tmux sessions for live verification.
+- Walked a real high-risk contract flow through submission, initial result download, and human review completion.
+- Found and fixed a frontend data-source mismatch where the detail endpoint did not always include the report payload after human review, while the dedicated report endpoint remained available.
+- Updated the detail drawer to load the dedicated report endpoint so summary, result status, and download actions remain accurate before and after human review.
+- Verified new-version creation and version lineage against the live API, including a second revision linked to the original task.
