@@ -93,16 +93,60 @@ const currentVersionNumber = computed(
 )
 
 const deliverySummary = computed(() => {
+  if (workspace.loading.report) {
+    return '正在同步这份合同的结果，请稍后查看下载入口和后续动作。'
+  }
+
+  if (workspace.reportReady.value && humanDecisionReady.value) {
+    return '当前已有初步结果，可先查看和下载；完成处理结论后，这里会自动更新为最终结果。'
+  }
+
   if (workspace.reportReady.value) {
-    return '当前结论已经整理完成，可以直接下载完整结果并继续后续沟通。'
+    return '最终结果已经整理完成，可以直接下载并继续后续沟通。'
   }
 
   if (humanDecisionReady.value) {
-    return '完成本次处理结论后，这里会提供完整结果下载和后续版本入口。'
+    return '完成本次处理结论后，这里会提供可下载的最终结果和后续版本入口。'
   }
 
   return '系统正在整理这份合同的结果，完成后这里会提供下载和历史版本查看入口。'
 })
+
+const downloadStatusLabel = computed(() => {
+  if (workspace.loading.report) {
+    return '同步中'
+  }
+
+  if (workspace.reportReady.value && humanDecisionReady.value) {
+    return '初步结果'
+  }
+
+  if (workspace.reportReady.value) {
+    return '最终结果'
+  }
+
+  return '整理中'
+})
+
+const reportGeneratedLabel = computed(() => {
+  if (workspace.loading.report) {
+    return '正在同步'
+  }
+
+  if (!workspace.reportReady.value) {
+    return '等待生成'
+  }
+
+  return formatDateTime(workspace.selectedTask.value?.report?.generated_at)
+})
+
+const structuredDownloadLabel = computed(() =>
+  humanDecisionReady.value ? '下载当前结构化结果' : '下载结构化结果',
+)
+
+const readableDownloadLabel = computed(() =>
+  humanDecisionReady.value ? '下载当前可读报告' : '下载可读报告',
+)
 
 const nextVersionHint = computed(() => {
   if (workspace.canStartNewVersion.value) {
@@ -687,17 +731,13 @@ onMounted(() => {
               <div class="delivery-meta-card">
                 <p class="delivery-meta-label">结果状态</p>
                 <p class="delivery-meta-value">
-                  {{ workspace.reportReady.value ? '可下载' : '整理中' }}
+                  {{ downloadStatusLabel }}
                 </p>
               </div>
               <div class="delivery-meta-card">
                 <p class="delivery-meta-label">结果更新时间</p>
                 <p class="delivery-meta-value">
-                  {{
-                    workspace.reportReady.value
-                      ? formatDateTime(workspace.selectedTask.value.report?.generated_at)
-                      : '等待生成'
-                  }}
+                  {{ reportGeneratedLabel }}
                 </p>
               </div>
               <div class="delivery-meta-card">
@@ -712,14 +752,14 @@ onMounted(() => {
                 :loading="workspace.loading.exportJson"
                 @click="workspace.downloadSelectedReport('json')"
               >
-                下载结构化结果
+                {{ structuredDownloadLabel }}
               </el-button>
               <el-button
                 :disabled="!workspace.reportReady.value"
                 :loading="workspace.loading.exportMarkdown"
                 @click="workspace.downloadSelectedReport('markdown')"
               >
-                下载可读报告
+                {{ readableDownloadLabel }}
               </el-button>
               <el-button
                 plain
