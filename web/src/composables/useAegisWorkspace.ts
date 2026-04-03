@@ -2,19 +2,19 @@ import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
 import {
-  createReviewFromFile,
   createReviewFromText,
+  createReviewFromFile,
   exportReviewReport,
   getAdminOverview,
   getErrorMessage,
   getHealth,
   getReviewReport,
   getTaskDetail,
+  hasResponseStatus,
   listKnowledge,
   listReviewVersions,
   listReviews,
   rerunReview,
-  ApiError,
   submitHumanReview,
   type WorkspaceConfig,
 } from '@/lib/api'
@@ -219,7 +219,7 @@ export function useAegisWorkspace() {
         return
       }
 
-      if (error instanceof ApiError && error.status === 404) {
+      if (hasResponseStatus(error, 404)) {
         selectedTask.value = {
           ...selectedTask.value,
           report: undefined,
