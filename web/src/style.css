@@ -237,8 +237,10 @@ a {
     @apply bg-[var(--app-primary-soft)] text-[var(--app-primary-strong)];
   }
 
-  .app-sidebar-item-active {
+  .app-sidebar-item-active,
+  .app-sidebar-item.router-link-active {
     @apply bg-[var(--app-primary-soft)] text-[var(--app-primary-strong)];
+    box-shadow: inset 3px 0 0 var(--app-primary);
   }
 
   .app-sidebar-tooltip {
