@@ -3,10 +3,10 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"strings"
+	stdhttp "net/http"
 	"testing"
+
+	"github.com/cloudwego/hertz/pkg/common/ut"
 
 	adkrunner "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/runner"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/alert"
@@ -42,12 +42,10 @@ func TestGetReviewRuntimeReturnsResumeAction(t *testing.T) {
 		t.Fatalf("CreateReview returned error: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/reviews/"+task.TaskID+"/runtime", nil)
-	recorder := httptest.NewRecorder()
-	handler.Routes().ServeHTTP(recorder, req)
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/reviews/"+task.TaskID+"/runtime", "")
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", recorder.Code)
+	if resp.StatusCode() != stdhttp.StatusOK {
+		t.Fatalf("expected status 200, got %d", resp.StatusCode())
 	}
 
 	var response struct {
@@ -55,7 +53,7 @@ func TestGetReviewRuntimeReturnsResumeAction(t *testing.T) {
 		Data    adkrunner.ReviewRuntime `json:"data"`
 		Runtime adkrunner.ReviewRuntime `json:"runtime"`
 	}
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+	if err := json.Unmarshal(resp.Body(), &response); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 	if response.Runtime.TaskID != task.TaskID {
@@ -75,29 +73,23 @@ func TestGetReviewRuntimeReturnsResumeAction(t *testing.T) {
 func TestGetReviewRuntimeReturnsNotFound(t *testing.T) {
 	handler, _ := newTestHandler(t, AuthConfig{})
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/reviews/review_missing/runtime", nil)
-	recorder := httptest.NewRecorder()
-	handler.Routes().ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("expected status 404, got %d", recorder.Code)
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/reviews/review_missing/runtime", "")
+	if resp.StatusCode() != stdhttp.StatusNotFound {
+		t.Fatalf("expected status 404, got %d", resp.StatusCode())
 	}
 }
 
 func TestCreateReviewReturnsRuntimeEnvelope(t *testing.T) {
 	handler, _ := newTestHandler(t, AuthConfig{})
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/reviews", strings.NewReader(`{
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", `{
 		"contract_name":"标准开发合同",
 		"contract_type":"software_development_agreement",
 		"content":"甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码、文档和部署说明。\n验收期为10个工作日。\n付款安排为首付款、里程碑付款和尾款。\n开具增值税专用发票。"
-	}`))
-	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	handler.Routes().ServeHTTP(recorder, req)
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
 
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("expected status 201, got %d", recorder.Code)
+	if resp.StatusCode() != stdhttp.StatusCreated {
+		t.Fatalf("expected status 201, got %d", resp.StatusCode())
 	}
 
 	var response struct {
@@ -105,7 +97,7 @@ func TestCreateReviewReturnsRuntimeEnvelope(t *testing.T) {
 		Data    domain.ContractReviewTask `json:"data"`
 		Runtime adkrunner.ReviewRuntime   `json:"runtime"`
 	}
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+	if err := json.Unmarshal(resp.Body(), &response); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 	if response.Data.TaskID == "" {
@@ -134,17 +126,14 @@ func TestResumeReviewReturnsRuntimeEnvelope(t *testing.T) {
 		t.Fatalf("CreateReview returned error: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/reviews/"+task.TaskID+"/resume", strings.NewReader(`{
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews/"+task.TaskID+"/resume", `{
 		"reviewer":"法务负责人",
 		"action":"needs_changes",
 		"notes":"请补充分期付款和明确验收标准。"
-	}`))
-	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	handler.Routes().ServeHTTP(recorder, req)
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
 
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", recorder.Code)
+	if resp.StatusCode() != stdhttp.StatusOK {
+		t.Fatalf("expected status 200, got %d", resp.StatusCode())
 	}
 
 	var response struct {
@@ -152,7 +141,7 @@ func TestResumeReviewReturnsRuntimeEnvelope(t *testing.T) {
 		Data    domain.ContractReviewTask `json:"data"`
 		Runtime adkrunner.ReviewRuntime   `json:"runtime"`
 	}
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+	if err := json.Unmarshal(resp.Body(), &response); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 	if response.Runtime.TaskID != response.Data.TaskID {
@@ -169,30 +158,26 @@ func TestResumeReviewReturnsRuntimeEnvelope(t *testing.T) {
 func TestReviewRoutesRejectMissingTokenWhenConfigured(t *testing.T) {
 	handler, _ := newTestHandler(t, AuthConfig{BearerToken: "secret"})
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/reviews?limit=5", nil)
-	recorder := httptest.NewRecorder()
-	handler.Routes().ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("expected status 401, got %d", recorder.Code)
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/reviews?limit=5", "")
+	if resp.StatusCode() != stdhttp.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d", resp.StatusCode())
 	}
 }
 
 func TestCreateReviewAcceptsBearerTokenWhenConfigured(t *testing.T) {
 	handler, _ := newTestHandler(t, AuthConfig{BearerToken: "secret"})
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/reviews", strings.NewReader(`{
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", `{
 		"contract_name":"标准开发合同",
 		"contract_type":"software_development_agreement",
 		"content":"甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码、文档和部署说明。\n验收期为10个工作日。\n付款安排为首付款、里程碑付款和尾款。\n开具增值税专用发票。"
-	}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer secret")
-	recorder := httptest.NewRecorder()
-	handler.Routes().ServeHTTP(recorder, req)
+	}`,
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "Authorization", Value: "Bearer secret"},
+	)
 
-	if recorder.Code != http.StatusCreated {
-		t.Fatalf("expected status 201, got %d", recorder.Code)
+	if resp.StatusCode() != stdhttp.StatusCreated {
+		t.Fatalf("expected status 201, got %d", resp.StatusCode())
 	}
 }
 
@@ -220,6 +205,6 @@ func newTestHandler(t *testing.T, authConfig AuthConfig) (*Handler, *service.Rev
 
 	reviewService := service.NewReviewService(engine, taskStore, idempotencyStore, reporter.NewBuilder())
 	reviewRunner := adkrunner.NewReviewRunner(reviewService)
-	handler := NewHandler(observability.NewLogger(), reviewService, reviewRunner, service.NewKnowledgeService(knowledgeLibrary), authConfig)
+	handler := NewHandler(observability.NewLogger(), reviewService, reviewRunner, service.NewKnowledgeService(knowledgeLibrary), nil, authConfig)
 	return handler, reviewService
 }

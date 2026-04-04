@@ -1,13 +1,19 @@
 package http
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime"
-	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/app/server"
+	"github.com/cloudwego/hertz/pkg/common/config"
+	"github.com/cloudwego/hertz/pkg/protocol/consts"
 
 	adkrunner "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/runner"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
@@ -20,7 +26,14 @@ type Handler struct {
 	reviewService    *service.ReviewService
 	reviewRunner     *adkrunner.ReviewRunner
 	knowledgeService *service.KnowledgeService
+	llmSettings      llmSettingsService
 	authConfig       AuthConfig
+}
+
+type llmSettingsService interface {
+	Current(ctx context.Context) (domain.LLMSettingsView, error)
+	Save(ctx context.Context, input domain.LLMSettingsInput) (domain.LLMSettingsView, error)
+	ListModels(ctx context.Context, input domain.LLMSettingsInput) ([]domain.LLMModelOption, error)
 }
 
 type responseEnvelope struct {
@@ -88,53 +101,62 @@ var trustedClientMessages = map[string]struct{}{
 	"知识库文件内容无法识别，请检查后重试。":                        {},
 	"当前只支持直接提交知识库内容或上传知识库文件。":                    {},
 	"当前报告导出格式暂不支持":                               {},
+	"启用外部模型前，请先填写访问密钥。":                          {},
+	"启用外部模型前，请先选择模型。":                            {},
+	"当前模型接入方式不受支持。":                              {},
+	"当前内置审查模式不需要读取外部模型列表。":                       {},
+	"请先填写访问密钥，再读取模型列表。":                          {},
+	"当前模型能力暂时不可用，请稍后重试。":                         {},
 }
 
-func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, reviewRunner *adkrunner.ReviewRunner, knowledgeService *service.KnowledgeService, authConfig AuthConfig) *Handler {
+func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, reviewRunner *adkrunner.ReviewRunner, knowledgeService *service.KnowledgeService, llmSettings llmSettingsService, authConfig AuthConfig) *Handler {
 	return &Handler{
 		logger:           logger,
 		reviewService:    reviewService,
 		reviewRunner:     reviewRunner,
 		knowledgeService: knowledgeService,
+		llmSettings:      llmSettings,
 		authConfig:       authConfig,
 	}
 }
 
-func (h *Handler) Routes() http.Handler {
-	root := http.NewServeMux()
-	root.HandleFunc("GET /healthz", h.handleHealth)
-	root.Handle("/openapi/", http.StripPrefix("/openapi/", openAPIHandler()))
-	root.Handle("/openapi.yaml", http.RedirectHandler("/openapi/openapi.yaml", http.StatusTemporaryRedirect))
+func (h *Handler) Routes(opts ...config.Option) *server.Hertz {
+	options := append([]config.Option{
+		server.WithDisablePrintRoute(true),
+		server.WithRedirectTrailingSlash(false),
+	}, opts...)
 
-	adminMux := http.NewServeMux()
-	adminMux.HandleFunc("GET /v1/admin/overview", h.handleAdminOverview)
-	adminMux.HandleFunc("GET /v1/admin/queues/human-review", h.handleHumanReviewQueue)
-	adminMux.HandleFunc("GET /v1/admin/knowledge", h.handleListKnowledge)
-	adminMux.HandleFunc("POST /v1/admin/knowledge", h.handleUpsertKnowledge)
-	adminMux.HandleFunc("DELETE /v1/admin/knowledge/{snippetID}", h.handleDeleteKnowledge)
-	adminMux.HandleFunc("POST /v1/admin/knowledge/import", h.handleImportKnowledge)
+	root := server.New(options...)
+	root.GET("/healthz", h.handleHealth)
 
-	reviewMux := http.NewServeMux()
-	reviewMux.HandleFunc("GET /v1/reviews", h.handleListReviews)
-	reviewMux.HandleFunc("POST /v1/reviews", h.handleCreateReview)
-	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/runtime", h.handleGetReviewRuntime)
-	reviewMux.HandleFunc("GET /v1/reviews/{taskID}", h.handleGetReview)
-	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/timeline", h.handleGetTimeline)
-	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/versions", h.handleListReviewVersions)
-	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/report", h.handleGetReport)
-	reviewMux.HandleFunc("GET /v1/reviews/{taskID}/report/export", h.handleExportReport)
-	reviewMux.HandleFunc("POST /v1/reviews/{taskID}/rerun", h.handleRerunReview)
-	reviewMux.HandleFunc("POST /v1/reviews/{taskID}/resume", h.handleResumeReview)
+	adminGroup := root.Group("/v1/admin", adminAuthMiddleware(h.authConfig))
+	adminGroup.GET("/overview", h.handleAdminOverview)
+	adminGroup.GET("/queues/human-review", h.handleHumanReviewQueue)
+	adminGroup.GET("/knowledge", h.handleListKnowledge)
+	adminGroup.POST("/knowledge", h.handleUpsertKnowledge)
+	adminGroup.DELETE("/knowledge/:snippetID", h.handleDeleteKnowledge)
+	adminGroup.POST("/knowledge/import", h.handleImportKnowledge)
+	adminGroup.GET("/settings/llm", h.handleGetLLMSettings)
+	adminGroup.PUT("/settings/llm", h.handleSaveLLMSettings)
+	adminGroup.POST("/settings/llm/models", h.handleListLLMModels)
 
-	root.Handle("/v1/admin/", adminAuthMiddleware(h.authConfig, adminMux))
-	root.Handle("/v1/reviews", reviewAuthMiddleware(h.authConfig, reviewMux))
-	root.Handle("/v1/reviews/", reviewAuthMiddleware(h.authConfig, reviewMux))
+	reviewGroup := root.Group("/v1/reviews", reviewAuthMiddleware(h.authConfig))
+	reviewGroup.GET("", h.handleListReviews)
+	reviewGroup.POST("", h.handleCreateReview)
+	reviewGroup.GET("/:taskID/runtime", h.handleGetReviewRuntime)
+	reviewGroup.GET("/:taskID", h.handleGetReview)
+	reviewGroup.GET("/:taskID/timeline", h.handleGetTimeline)
+	reviewGroup.GET("/:taskID/versions", h.handleListReviewVersions)
+	reviewGroup.GET("/:taskID/report", h.handleGetReport)
+	reviewGroup.GET("/:taskID/report/export", h.handleExportReport)
+	reviewGroup.POST("/:taskID/rerun", h.handleRerunReview)
+	reviewGroup.POST("/:taskID/resume", h.handleResumeReview)
 
 	return root
 }
 
-func (h *Handler) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, responseEnvelope{
+func (h *Handler) handleHealth(_ context.Context, c *app.RequestContext) {
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "服务运行正常。",
 		Data: map[string]string{
 			"status": "ok",
@@ -142,43 +164,43 @@ func (h *Handler) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-func (h *Handler) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleAdminOverview(ctx context.Context, c *app.RequestContext) {
 	limit := 10
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
 			limit = parsed
 		}
 	}
 
-	overview, err := h.reviewService.GetAdminOverview(r.Context(), limit)
+	overview, err := h.reviewService.GetAdminOverview(ctx, limit)
 	if err != nil {
 		h.logger.Error("admin.overview_failed", "error", err)
-		writeError(w, http.StatusBadRequest, "后台总览暂时无法读取，请稍后重试。")
+		writeError(c, consts.StatusBadRequest, "后台总览暂时无法读取，请稍后重试。")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "已返回后台总览。",
 		Data:    overview,
 	})
 }
 
-func (h *Handler) handleHumanReviewQueue(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleHumanReviewQueue(ctx context.Context, c *app.RequestContext) {
 	limit := 20
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
 			limit = parsed
 		}
 	}
 
-	items, err := h.reviewService.ListHumanReviewQueue(r.Context(), limit)
+	items, err := h.reviewService.ListHumanReviewQueue(ctx, limit)
 	if err != nil {
 		h.logger.Error("admin.human_review_queue_failed", "error", err)
-		writeError(w, http.StatusBadRequest, "人工复核队列暂时无法读取，请稍后重试。")
+		writeError(c, consts.StatusBadRequest, "人工复核队列暂时无法读取，请稍后重试。")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "已返回人工复核队列。",
 		Data: map[string]any{
 			"items": items,
@@ -187,19 +209,91 @@ func (h *Handler) handleHumanReviewQueue(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-func (h *Handler) handleListKnowledge(w http.ResponseWriter, r *http.Request) {
-	query := listKnowledgeQuery{
-		Category: strings.TrimSpace(r.URL.Query().Get("category")),
-		Agent:    strings.TrimSpace(r.URL.Query().Get("agent")),
-		Query:    strings.TrimSpace(r.URL.Query().Get("q")),
+func (h *Handler) handleGetLLMSettings(ctx context.Context, c *app.RequestContext) {
+	if h.llmSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前模型设置暂时不可用，请稍后重试。")
+		return
 	}
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+
+	settings, err := h.llmSettings.Current(ctx)
+	if err != nil {
+		h.logger.Error("settings.llm_current_failed", "error", err)
+		writeError(c, consts.StatusBadRequest, "当前模型设置暂时无法读取，请稍后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回当前模型设置。",
+		Data:    settings,
+	})
+}
+
+func (h *Handler) handleSaveLLMSettings(ctx context.Context, c *app.RequestContext) {
+	if h.llmSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前模型设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	var request domain.LLMSettingsInput
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "模型设置内容无法识别，请检查字段格式后重试。")
+		return
+	}
+
+	settings, err := h.llmSettings.Save(ctx, request)
+	if err != nil {
+		h.logger.Error("settings.llm_save_failed", "error", err)
+		writeRequestError(c, consts.StatusBadRequest, err, "模型设置暂时无法保存，请检查内容后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "模型设置已保存并立即生效。",
+		Data:    settings,
+	})
+}
+
+func (h *Handler) handleListLLMModels(ctx context.Context, c *app.RequestContext) {
+	if h.llmSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前模型设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	var request domain.LLMSettingsInput
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "模型列表请求内容无法识别，请检查字段格式后重试。")
+		return
+	}
+
+	items, err := h.llmSettings.ListModels(ctx, request)
+	if err != nil {
+		h.logger.Error("settings.llm_models_failed", "error", err)
+		writeRequestError(c, consts.StatusBadRequest, err, "模型列表暂时无法读取，请检查服务地址和访问权限后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回可用模型列表。",
+		Data: map[string]any{
+			"items": items,
+			"count": len(items),
+		},
+	})
+}
+
+func (h *Handler) handleListKnowledge(ctx context.Context, c *app.RequestContext) {
+	query := listKnowledgeQuery{
+		Category: strings.TrimSpace(c.Query("category")),
+		Agent:    strings.TrimSpace(c.Query("agent")),
+		Query:    strings.TrimSpace(c.Query("q")),
+	}
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
 			query.Limit = parsed
 		}
 	}
 
-	items, err := h.knowledgeService.ListKnowledge(r.Context(), domain.KnowledgeListFilter{
+	items, err := h.knowledgeService.ListKnowledge(ctx, domain.KnowledgeListFilter{
 		Category: domain.NormalizeKnowledgeCategory(query.Category),
 		Agent:    domain.SpecialistAgent(strings.TrimSpace(query.Agent)),
 		Query:    query.Query,
@@ -207,18 +301,18 @@ func (h *Handler) handleListKnowledge(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		h.logger.Error("knowledge.list_failed", "error", err)
-		writeError(w, http.StatusBadRequest, "知识库列表暂时无法读取，请稍后重试。")
+		writeError(c, consts.StatusBadRequest, "知识库列表暂时无法读取，请稍后重试。")
 		return
 	}
 
-	summary, err := h.knowledgeService.GetKnowledgeSummary(r.Context())
+	summary, err := h.knowledgeService.GetKnowledgeSummary(ctx)
 	if err != nil {
 		h.logger.Error("knowledge.summary_failed", "error", err)
-		writeError(w, http.StatusBadRequest, "知识库摘要暂时无法读取，请稍后重试。")
+		writeError(c, consts.StatusBadRequest, "知识库摘要暂时无法读取，请稍后重试。")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "已返回知识库列表。",
 		Data: map[string]any{
 			"items":   items,
@@ -228,137 +322,142 @@ func (h *Handler) handleListKnowledge(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) handleUpsertKnowledge(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleUpsertKnowledge(ctx context.Context, c *app.RequestContext) {
 	var request upsertKnowledgeRequest
-	if err := decodeJSON(r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, "知识片段请求内容无法识别，请检查字段格式后重试。")
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "知识片段请求内容无法识别，请检查字段格式后重试。")
 		return
 	}
 
 	category := domain.NormalizeKnowledgeCategory(request.Category)
-	if err := h.knowledgeService.UpsertKnowledge(r.Context(), category, request.Snippet); err != nil {
+	if err := h.knowledgeService.UpsertKnowledge(ctx, category, request.Snippet); err != nil {
 		h.logger.Error("knowledge.upsert_failed", "error", err)
-		writeRequestError(w, http.StatusBadRequest, err, "知识片段暂时无法保存，请检查内容后重试。")
+		writeRequestError(c, consts.StatusBadRequest, err, "知识片段暂时无法保存，请检查内容后重试。")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "知识片段已保存。",
 	})
 }
 
-func (h *Handler) handleDeleteKnowledge(w http.ResponseWriter, r *http.Request) {
-	category := domain.NormalizeKnowledgeCategory(r.URL.Query().Get("category"))
-	snippetID := r.PathValue("snippetID")
+func (h *Handler) handleDeleteKnowledge(ctx context.Context, c *app.RequestContext) {
+	category := domain.NormalizeKnowledgeCategory(c.Query("category"))
+	snippetID := c.Param("snippetID")
 
-	if err := h.knowledgeService.DeleteKnowledge(r.Context(), category, snippetID); err != nil {
+	if err := h.knowledgeService.DeleteKnowledge(ctx, category, snippetID); err != nil {
 		h.logger.Error("knowledge.delete_failed", "error", err)
-		writeRequestError(w, http.StatusBadRequest, err, "知识片段暂时无法删除，请稍后重试。")
+		writeRequestError(c, consts.StatusBadRequest, err, "知识片段暂时无法删除，请稍后重试。")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "知识片段已删除。",
 	})
 }
 
-func (h *Handler) handleImportKnowledge(w http.ResponseWriter, r *http.Request) {
-	catalog, err := parseKnowledgeImportRequest(r)
+func (h *Handler) handleImportKnowledge(ctx context.Context, c *app.RequestContext) {
+	catalog, err := parseKnowledgeImportRequest(c)
 	if err != nil {
-		writeRequestError(w, http.StatusBadRequest, err, "知识库内容暂时无法读取，请检查后重试。")
+		writeRequestError(c, consts.StatusBadRequest, err, "知识库内容暂时无法读取，请检查后重试。")
 		return
 	}
 
-	summary, err := h.knowledgeService.ImportKnowledge(r.Context(), catalog)
+	summary, err := h.knowledgeService.ImportKnowledge(ctx, catalog)
 	if err != nil {
 		h.logger.Error("knowledge.import_failed", "error", err)
-		writeError(w, http.StatusBadRequest, "知识库导入失败，请检查内容后重试。")
+		writeError(c, consts.StatusBadRequest, "知识库导入失败，请检查内容后重试。")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "知识库已更新。",
 		Data:    summary,
 	})
 }
 
-func (h *Handler) handleCreateReview(w http.ResponseWriter, r *http.Request) {
-	request, err := parseCreateReviewRequest(r)
+func (h *Handler) handleCreateReview(ctx context.Context, c *app.RequestContext) {
+	request, err := parseCreateReviewRequest(c)
 	if err != nil {
-		writeRequestError(w, http.StatusBadRequest, err, "当前合同暂时无法提交，请检查内容后重试。")
+		writeRequestError(c, consts.StatusBadRequest, err, "当前合同暂时无法提交，请检查内容后重试。")
 		return
 	}
 
-	task, runtime, err := h.reviewRunner.Start(r.Context(), request)
+	task, runtime, err := h.reviewRunner.Start(ctx, request)
 	if err != nil {
 		h.logger.Error("review.create_failed", "error", err)
-		writeRequestError(w, http.StatusBadRequest, err, "当前合同暂时无法提交，请检查内容后重试。")
+		writeRequestError(c, consts.StatusBadRequest, err, "当前合同暂时无法提交，请检查内容后重试。")
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, taskResponseEnvelope("审查任务已创建。", task, runtime))
+	writeJSON(c, consts.StatusCreated, taskResponseEnvelope("审查任务已创建。", task, runtime))
 }
 
-func parseCreateReviewRequest(r *http.Request) (domain.CreateReviewRequest, error) {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil && r.Header.Get("Content-Type") != "" {
+func parseCreateReviewRequest(c *app.RequestContext) (domain.CreateReviewRequest, error) {
+	contentType := string(c.GetHeader("Content-Type"))
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil && contentType != "" {
 		return domain.CreateReviewRequest{}, errors.New("当前提交方式无法识别，请检查后重试。")
 	}
 
 	switch {
 	case mediaType == "", mediaType == "application/json":
 		var request createReviewRequest
-		if err := decodeJSON(r, &request); err != nil {
+		if err := decodeJSON(c, &request); err != nil {
 			return domain.CreateReviewRequest{}, errors.New("提交内容无法识别，请检查后重试。")
 		}
 		return domain.CreateReviewRequest{
 			ContractName:   request.ContractName,
 			ContractType:   domain.NormalizeContractType(request.ContractType),
 			Content:        request.Content,
-			IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
+			IdempotencyKey: strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))),
 		}, nil
 	case strings.HasPrefix(mediaType, "multipart/form-data"):
-		if err := r.ParseMultipartForm(16 << 20); err != nil {
+		if _, err := c.MultipartForm(); err != nil {
 			return domain.CreateReviewRequest{}, errors.New("上传内容无法读取，请确认文件大小和格式后重试。")
 		}
 
-		file, header, err := r.FormFile("file")
+		header, err := c.FormFile("file")
 		if err != nil {
 			return domain.CreateReviewRequest{}, errors.New("请上传合同文件后再提交。")
 		}
-		defer file.Close()
 
+		file, err := header.Open()
+		if err != nil {
+			return domain.CreateReviewRequest{}, errors.New("合同文件读取失败，请重新上传。")
+		}
+		defer file.Close()
 		data, err := io.ReadAll(file)
 		if err != nil {
 			return domain.CreateReviewRequest{}, errors.New("合同文件读取失败，请重新上传。")
 		}
 
 		return domain.CreateReviewRequest{
-			ContractName:   r.FormValue("contract_name"),
-			ContractType:   domain.NormalizeContractType(r.FormValue("contract_type")),
+			ContractName:   c.PostForm("contract_name"),
+			ContractType:   domain.NormalizeContractType(c.PostForm("contract_type")),
 			FileName:       header.Filename,
 			FileData:       data,
-			IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
+			IdempotencyKey: strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))),
 		}, nil
 	default:
 		return domain.CreateReviewRequest{}, errors.New("当前只支持粘贴合同正文或上传合同文件。")
 	}
 }
 
-func (h *Handler) handleListReviews(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) handleListReviews(ctx context.Context, c *app.RequestContext) {
 	query := listReviewsQuery{
-		Status:       strings.TrimSpace(r.URL.Query().Get("status")),
-		ContractType: strings.TrimSpace(r.URL.Query().Get("contract_type")),
-		Query:        strings.TrimSpace(r.URL.Query().Get("q")),
+		Status:       strings.TrimSpace(c.Query("status")),
+		ContractType: strings.TrimSpace(c.Query("contract_type")),
+		Query:        strings.TrimSpace(c.Query("q")),
 	}
 
-	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
 			query.Limit = parsed
 		}
 	}
 
-	items, err := h.reviewService.ListReviews(r.Context(), domain.ReviewListFilter{
+	items, err := h.reviewService.ListReviews(ctx, domain.ReviewListFilter{
 		Status:       domain.TaskStatus(query.Status),
 		ContractType: domain.NormalizeContractType(query.ContractType),
 		Query:        query.Query,
@@ -366,11 +465,11 @@ func (h *Handler) handleListReviews(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		h.logger.Error("review.list_failed", "error", err)
-		writeError(w, http.StatusBadRequest, "审查任务列表暂时无法读取，请稍后重试。")
+		writeError(c, consts.StatusBadRequest, "审查任务列表暂时无法读取，请稍后重试。")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "已返回审查任务列表。",
 		Data: map[string]any{
 			"items": items,
@@ -379,41 +478,41 @@ func (h *Handler) handleListReviews(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) handleGetReview(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("taskID")
-	task, err := h.reviewService.GetReview(r.Context(), taskID)
+func (h *Handler) handleGetReview(ctx context.Context, c *app.RequestContext) {
+	taskID := c.Param("taskID")
+	task, err := h.reviewService.GetReview(ctx, taskID)
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeDomainError(c, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "已返回当前审查结果。",
 		Data:    task,
 		Runtime: adkrunner.RuntimeFromTask(task),
 	})
 }
 
-func (h *Handler) handleGetReviewRuntime(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("taskID")
-	runtime, err := h.reviewRunner.Runtime(r.Context(), taskID)
+func (h *Handler) handleGetReviewRuntime(ctx context.Context, c *app.RequestContext) {
+	taskID := c.Param("taskID")
+	runtime, err := h.reviewRunner.Runtime(ctx, taskID)
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeDomainError(c, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, runtimeResponseEnvelope("已返回当前任务运行状态。", runtime))
+	writeJSON(c, consts.StatusOK, runtimeResponseEnvelope("已返回当前任务运行状态。", runtime))
 }
 
-func (h *Handler) handleGetTimeline(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("taskID")
-	events, err := h.reviewService.GetTimeline(r.Context(), taskID)
+func (h *Handler) handleGetTimeline(ctx context.Context, c *app.RequestContext) {
+	taskID := c.Param("taskID")
+	events, err := h.reviewService.GetTimeline(ctx, taskID)
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeDomainError(c, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "已返回任务时间线。",
 		Data: map[string]any{
 			"items": events,
@@ -422,15 +521,15 @@ func (h *Handler) handleGetTimeline(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) handleListReviewVersions(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("taskID")
-	items, err := h.reviewService.ListReviewVersions(r.Context(), taskID)
+func (h *Handler) handleListReviewVersions(ctx context.Context, c *app.RequestContext) {
+	taskID := c.Param("taskID")
+	items, err := h.reviewService.ListReviewVersions(ctx, taskID)
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeDomainError(c, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "已返回任务版本列表。",
 		Data: map[string]any{
 			"items": items,
@@ -439,128 +538,134 @@ func (h *Handler) handleListReviewVersions(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-func (h *Handler) handleGetReport(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("taskID")
-	report, err := h.reviewService.GetReport(r.Context(), taskID)
+func (h *Handler) handleGetReport(ctx context.Context, c *app.RequestContext) {
+	taskID := c.Param("taskID")
+	report, err := h.reviewService.GetReport(ctx, taskID)
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeDomainError(c, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, responseEnvelope{
+	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "已返回当前审查报告。",
 		Data:    report,
 	})
 }
 
-func (h *Handler) handleExportReport(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("taskID")
-	format := domain.NormalizeReportFormat(r.URL.Query().Get("format"))
-	exported, err := h.reviewService.ExportReport(r.Context(), taskID, format)
+func (h *Handler) handleExportReport(ctx context.Context, c *app.RequestContext) {
+	taskID := c.Param("taskID")
+	format := domain.NormalizeReportFormat(c.Query("format"))
+	exported, err := h.reviewService.ExportReport(ctx, taskID, format)
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeDomainError(c, err)
 		return
 	}
 
-	w.Header().Set("Content-Type", exported.ContentType)
-	w.Header().Set("Content-Disposition", "attachment; filename=\""+exported.FileName+"\"")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(exported.Content))
+	c.Header("Content-Disposition", "attachment; filename=\""+exported.FileName+"\"")
+	c.Data(consts.StatusOK, exported.ContentType, []byte(exported.Content))
 }
 
-func (h *Handler) handleResumeReview(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("taskID")
+func (h *Handler) handleResumeReview(ctx context.Context, c *app.RequestContext) {
+	taskID := c.Param("taskID")
 
 	var request resumeReviewRequest
-	if err := decodeJSON(r, &request); err != nil {
-		writeError(w, http.StatusBadRequest, "请求内容无法识别，请检查字段格式后重试。")
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "请求内容无法识别，请检查字段格式后重试。")
 		return
 	}
 
-	task, runtime, err := h.reviewRunner.Resume(r.Context(), taskID, domain.ResumeReviewRequest{
+	task, runtime, err := h.reviewRunner.Resume(ctx, taskID, domain.ResumeReviewRequest{
 		Reviewer:       request.Reviewer,
 		Action:         request.Action,
 		Notes:          request.Notes,
-		IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
+		IdempotencyKey: strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))),
 	})
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeDomainError(c, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, taskResponseEnvelope("人工复核结果已记录。", task, runtime))
+	writeJSON(c, consts.StatusOK, taskResponseEnvelope("人工复核结果已记录。", task, runtime))
 }
 
-func (h *Handler) handleRerunReview(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("taskID")
-	task, err := h.reviewService.RerunReview(r.Context(), taskID, strings.TrimSpace(r.Header.Get("Idempotency-Key")))
+func (h *Handler) handleRerunReview(ctx context.Context, c *app.RequestContext) {
+	taskID := c.Param("taskID")
+	task, err := h.reviewService.RerunReview(ctx, taskID, strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))))
 	if err != nil {
-		h.writeDomainError(w, err)
+		h.writeDomainError(c, err)
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, responseEnvelope{
+	writeJSON(c, consts.StatusCreated, responseEnvelope{
 		Message: "已创建新的审查版本。",
 		Data:    task,
 		Runtime: adkrunner.RuntimeFromTask(task),
 	})
 }
 
-func (h *Handler) writeDomainError(w http.ResponseWriter, err error) {
+func (h *Handler) writeDomainError(c *app.RequestContext, err error) {
 	switch {
 	case errors.Is(err, domain.ErrReviewTaskNotFound):
-		writeError(w, http.StatusNotFound, "未找到对应的审查任务。")
+		writeError(c, consts.StatusNotFound, "未找到对应的审查任务。")
 	case errors.Is(err, domain.ErrTaskAlreadyFinalized):
-		writeError(w, http.StatusConflict, "当前任务已经结束，不能再次提交相同处理。")
+		writeError(c, consts.StatusConflict, "当前任务已经结束，不能再次提交相同处理。")
 	case errors.Is(err, domain.ErrRerunBlocked):
-		writeError(w, http.StatusConflict, "当前任务仍在处理中或等待人工复核，暂时不能创建新版本。")
+		writeError(c, consts.StatusConflict, "当前任务仍在处理中或等待人工复核，暂时不能创建新版本。")
 	case errors.Is(err, domain.ErrTaskVersionConflict):
-		writeError(w, http.StatusConflict, "当前任务已被其他操作更新，请刷新后重试。")
+		writeError(c, consts.StatusConflict, "当前任务已被其他操作更新，请刷新后重试。")
 	case errors.Is(err, domain.ErrReportNotFound):
-		writeError(w, http.StatusNotFound, "当前任务的审查报告尚未生成。")
+		writeError(c, consts.StatusNotFound, "当前任务的审查报告尚未生成。")
 	case errors.Is(err, domain.ErrHumanReviewNotReady):
-		writeError(w, http.StatusConflict, "当前任务暂不需要人工复核。")
+		writeError(c, consts.StatusConflict, "当前任务暂不需要人工复核。")
 	case errors.Is(err, domain.ErrCheckpointNotFound):
-		writeError(w, http.StatusConflict, "当前任务缺少可恢复的复核记录。")
+		writeError(c, consts.StatusConflict, "当前任务缺少可恢复的复核记录。")
 	case errors.Is(err, domain.ErrCheckpointInvalid):
-		writeError(w, http.StatusConflict, "当前复核记录已无法继续处理，请重新发起审查。")
+		writeError(c, consts.StatusConflict, "当前复核记录已无法继续处理，请重新发起审查。")
 	case errors.Is(err, domain.ErrCheckpointMismatch):
-		writeError(w, http.StatusConflict, "当前复核记录已失效，请刷新任务后重试。")
+		writeError(c, consts.StatusConflict, "当前复核记录已失效，请刷新任务后重试。")
 	default:
 		h.logger.Error("review.request_failed", "error", err)
-		writeRequestError(w, http.StatusBadRequest, err, "当前请求暂时无法处理，请检查内容后重试。")
+		writeRequestError(c, consts.StatusBadRequest, err, "当前请求暂时无法处理，请检查内容后重试。")
 	}
 }
 
-func decodeJSON(r *http.Request, target any) error {
-	defer r.Body.Close()
+func decodeJSON(c *app.RequestContext, target any) error {
+	body, err := c.Body()
+	if err != nil {
+		return err
+	}
 
-	decoder := json.NewDecoder(r.Body)
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target)
 }
 
-func parseKnowledgeImportRequest(r *http.Request) (domain.KnowledgeCatalog, error) {
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil && r.Header.Get("Content-Type") != "" {
+func parseKnowledgeImportRequest(c *app.RequestContext) (domain.KnowledgeCatalog, error) {
+	contentType := string(c.GetHeader("Content-Type"))
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil && contentType != "" {
 		return domain.KnowledgeCatalog{}, errors.New("当前提交方式无法识别，请检查后重试。")
 	}
 
 	switch {
 	case mediaType == "", mediaType == "application/json":
 		var catalog domain.KnowledgeCatalog
-		if err := decodeJSON(r, &catalog); err != nil {
+		if err := decodeJSON(c, &catalog); err != nil {
 			return domain.KnowledgeCatalog{}, errors.New("知识库内容无法识别，请检查内容格式后重试。")
 		}
 		return catalog, nil
 	case strings.HasPrefix(mediaType, "multipart/form-data"):
-		if err := r.ParseMultipartForm(8 << 20); err != nil {
+		if _, err := c.MultipartForm(); err != nil {
 			return domain.KnowledgeCatalog{}, errors.New("知识库文件无法读取，请检查文件大小和格式后重试。")
 		}
 
-		file, _, err := r.FormFile("file")
+		header, err := c.FormFile("file")
 		if err != nil {
 			return domain.KnowledgeCatalog{}, errors.New("请上传知识库 JSON 文件后再提交。")
+		}
+		file, err := header.Open()
+		if err != nil {
+			return domain.KnowledgeCatalog{}, errors.New("知识库文件无法读取，请检查文件大小和格式后重试。")
 		}
 		defer file.Close()
 
@@ -574,10 +679,8 @@ func parseKnowledgeImportRequest(r *http.Request) (domain.KnowledgeCatalog, erro
 	}
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload responseEnvelope) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(payload)
+func writeJSON(c *app.RequestContext, status int, payload responseEnvelope) {
+	c.JSON(status, payload)
 }
 
 func taskResponseEnvelope(message string, task *domain.ContractReviewTask, runtime adkrunner.ReviewRuntime) responseEnvelope {
@@ -596,14 +699,14 @@ func runtimeResponseEnvelope(message string, runtime adkrunner.ReviewRuntime) re
 	}
 }
 
-func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, responseEnvelope{
+func writeError(c *app.RequestContext, status int, message string) {
+	writeJSON(c, status, responseEnvelope{
 		Message: message,
 	})
 }
 
-func writeRequestError(w http.ResponseWriter, status int, err error, fallback string) {
-	writeError(w, status, clientErrorMessage(err, fallback))
+func writeRequestError(c *app.RequestContext, status int, err error, fallback string) {
+	writeError(c, status, clientErrorMessage(err, fallback))
 }
 
 func clientErrorMessage(err error, fallback string) string {

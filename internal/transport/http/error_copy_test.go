@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
-	"strings"
+	stdhttp "net/http"
 	"testing"
+
+	"github.com/cloudwego/hertz/pkg/common/ut"
 
 	adkrunner "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/runner"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
@@ -64,22 +64,18 @@ func (s *stubKnowledgeStore) SummarizeKnowledge(context.Context) (domain.Knowled
 func TestHandleCreateReviewPreservesValidationMessage(t *testing.T) {
 	handler := newErrorCopyTestHandler(t, &stubReviewWorkflow{}, &stubKnowledgeStore{})
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/reviews", strings.NewReader(`{
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", `{
 		"contract_name":"",
 		"contract_type":"software_development_agreement",
 		"content":"付款方式为一次性全款。"
-	}`))
-	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
 
-	handler.Routes().ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", recorder.Code)
+	if resp.StatusCode() != stdhttp.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode())
 	}
 
 	var response responseEnvelope
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+	if err := json.Unmarshal(resp.Body(), &response); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 	if response.Message != "请提供合同名称" {
@@ -92,22 +88,18 @@ func TestHandleCreateReviewMasksUnexpectedWorkflowError(t *testing.T) {
 		executeErr: errors.New("dial tcp 127.0.0.1:5432: connect: connection refused"),
 	}, &stubKnowledgeStore{})
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/reviews", strings.NewReader(`{
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", `{
 		"contract_name":"示例合同",
 		"contract_type":"software_development_agreement",
 		"content":"付款方式为一次性全款。"
-	}`))
-	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
 
-	handler.Routes().ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", recorder.Code)
+	if resp.StatusCode() != stdhttp.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode())
 	}
 
 	var response responseEnvelope
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+	if err := json.Unmarshal(resp.Body(), &response); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 	if response.Message != "当前合同暂时无法提交，请检查内容后重试。" {
@@ -118,7 +110,7 @@ func TestHandleCreateReviewMasksUnexpectedWorkflowError(t *testing.T) {
 func TestHandleUpsertKnowledgePreservesValidationMessage(t *testing.T) {
 	handler := newErrorCopyTestHandler(t, &stubReviewWorkflow{}, &stubKnowledgeStore{})
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/admin/knowledge", strings.NewReader(`{
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/admin/knowledge", `{
 		"category": "",
 		"snippet": {
 			"id": "snippet_1",
@@ -126,18 +118,14 @@ func TestHandleUpsertKnowledgePreservesValidationMessage(t *testing.T) {
 			"source": "法务整理",
 			"content": "内容"
 		}
-	}`))
-	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
 
-	handler.Routes().ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", recorder.Code)
+	if resp.StatusCode() != stdhttp.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode())
 	}
 
 	var response responseEnvelope
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+	if err := json.Unmarshal(resp.Body(), &response); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 	if response.Message != "知识片段分类不能为空" {
@@ -150,7 +138,7 @@ func TestHandleUpsertKnowledgeMasksUnexpectedStoreError(t *testing.T) {
 		upsertErr: errors.New("pq: duplicate key value violates unique constraint"),
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/v1/admin/knowledge", strings.NewReader(`{
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/admin/knowledge", `{
 		"category": "clause",
 		"snippet": {
 			"id": "snippet_1",
@@ -158,18 +146,14 @@ func TestHandleUpsertKnowledgeMasksUnexpectedStoreError(t *testing.T) {
 			"source": "法务整理",
 			"content": "内容"
 		}
-	}`))
-	req.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
 
-	handler.Routes().ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusBadRequest {
-		t.Fatalf("expected status 400, got %d", recorder.Code)
+	if resp.StatusCode() != stdhttp.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode())
 	}
 
 	var response responseEnvelope
-	if err := json.NewDecoder(recorder.Body).Decode(&response); err != nil {
+	if err := json.Unmarshal(resp.Body(), &response); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 	if response.Message != "知识片段暂时无法保存，请检查内容后重试。" {
@@ -191,6 +175,7 @@ func newErrorCopyTestHandler(t *testing.T, workflow service.ReviewWorkflow, know
 		reviewService,
 		reviewRunner,
 		knowledgeService,
+		nil,
 		AuthConfig{},
 	)
 }

@@ -1,36 +1,42 @@
 package http
 
 import (
-	"net/http"
 	"strings"
+
+	"context"
+
+	"github.com/cloudwego/hertz/pkg/app"
+	"github.com/cloudwego/hertz/pkg/protocol/consts"
 )
 
 type AuthConfig struct {
 	BearerToken string
 }
 
-func bearerAuthMiddleware(config AuthConfig, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func bearerAuthMiddleware(config AuthConfig) app.HandlerFunc {
+	return func(ctx context.Context, c *app.RequestContext) {
 		if strings.TrimSpace(config.BearerToken) == "" {
-			next.ServeHTTP(w, r)
+			c.Next(ctx)
 			return
 		}
 
-		auth := strings.TrimSpace(r.Header.Get("Authorization"))
+		auth := strings.TrimSpace(string(c.GetHeader("Authorization")))
 		expected := "Bearer " + config.BearerToken
 		if auth != expected {
-			writeError(w, http.StatusUnauthorized, "当前请求缺少有效的管理权限。")
+			c.AbortWithStatusJSON(consts.StatusUnauthorized, responseEnvelope{
+				Message: "当前请求缺少有效的管理权限。",
+			})
 			return
 		}
 
-		next.ServeHTTP(w, r)
-	})
+		c.Next(ctx)
+	}
 }
 
-func adminAuthMiddleware(config AuthConfig, next http.Handler) http.Handler {
-	return bearerAuthMiddleware(config, next)
+func adminAuthMiddleware(config AuthConfig) app.HandlerFunc {
+	return bearerAuthMiddleware(config)
 }
 
-func reviewAuthMiddleware(config AuthConfig, next http.Handler) http.Handler {
-	return bearerAuthMiddleware(config, next)
+func reviewAuthMiddleware(config AuthConfig) app.HandlerFunc {
+	return bearerAuthMiddleware(config)
 }

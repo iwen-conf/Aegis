@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"time"
+
+	hertzserver "github.com/cloudwego/hertz/pkg/app/server"
 
 	adkrunner "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/runner"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/parser"
@@ -19,7 +19,7 @@ import (
 type Application struct {
 	config  Config
 	logger  *observability.Logger
-	server  *http.Server
+	server  *hertzserver.Hertz
 	closers []closeFunc
 }
 
@@ -62,7 +62,7 @@ func New() (*Application, error) {
 		return nil, err
 	}
 
-	specialistReviewer, err := buildSpecialistReviewer(context.Background(), cfg, logger, knowledgeStore)
+	llmSettingsManager, err := NewLLMSettingsManager(context.Background(), cfg, logger, knowledgeStore)
 	if err != nil {
 		_ = closeRetriever()
 		_ = closeAlertDispatcher()
@@ -76,7 +76,7 @@ func New() (*Application, error) {
 	reviewEngine, err := reviewworkflow.NewEngine(
 		parser.NewTextParser(),
 		rules.NewEvaluator(),
-		specialistReviewer,
+		llmSettingsManager,
 		alertDispatcher,
 		reportBuilder,
 		taskStore,
@@ -94,15 +94,14 @@ func New() (*Application, error) {
 	reviewService := service.NewReviewService(reviewEngine, taskStore, idempotencyStore, reportBuilder)
 	reviewRunner := adkrunner.NewReviewRunner(reviewService)
 	knowledgeService := service.NewKnowledgeService(knowledgeStore)
-	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, httptransport.AuthConfig{
+	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, llmSettingsManager, httptransport.AuthConfig{
 		BearerToken: cfg.BearerToken,
 	})
 
-	server := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           handler.Routes(),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	server := handler.Routes(
+		hertzserver.WithHostPorts(cfg.HTTPAddr),
+		hertzserver.WithExitWaitTime(10*time.Second),
+	)
 
 	return &Application{
 		config: cfg,
@@ -123,11 +122,7 @@ func (a *Application) Run(ctx context.Context) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		if err := a.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-			return
-		}
-		errCh <- nil
+		errCh <- a.server.Run()
 	}()
 
 	select {
