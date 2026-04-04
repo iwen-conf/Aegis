@@ -1,0 +1,105 @@
+package app
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/retriever"
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/observability"
+)
+
+func TestLLMSettingsManagerSavePersistsSettings(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "llm-settings.json")
+	manager, err := NewLLMSettingsManager(context.Background(), Config{
+		LLMProvider:   domain.LLMProviderRulebased,
+		LLMTimeout:    5 * time.Second,
+		LLMConfigFile: configFile,
+	}, observability.NewLogger(), retriever.NewLibrary())
+	if err != nil {
+		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
+	}
+
+	view, err := manager.Save(context.Background(), domain.LLMSettingsInput{
+		Provider: domain.LLMProviderOpenAICompatible,
+		BaseURL:  "https://example.com/v1/",
+		APIKey:   "secret-key",
+		Model:    "gpt-test",
+	})
+	if err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	if view.Provider != domain.LLMProviderOpenAICompatible {
+		t.Fatalf("expected provider %q, got %q", domain.LLMProviderOpenAICompatible, view.Provider)
+	}
+	if view.BaseURL != "https://example.com/v1" {
+		t.Fatalf("expected normalized base URL, got %q", view.BaseURL)
+	}
+	if !view.APIKeyConfigured {
+		t.Fatal("expected API key to be marked as configured")
+	}
+
+	content, err := os.ReadFile(configFile)
+	if err != nil {
+		t.Fatalf("failed to read saved config file: %v", err)
+	}
+	if !strings.Contains(string(content), "secret-key") {
+		t.Fatal("expected saved file to include the API key")
+	}
+}
+
+func TestLLMSettingsManagerListModelsUsesStoredAPIKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/models" {
+			t.Fatalf("unexpected path %s", r.URL.Path)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer saved-key" {
+			t.Fatalf("expected Authorization header to use saved key, got %q", got)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"model-z"},{"id":"model-a"}]}`))
+	}))
+	defer server.Close()
+
+	manager, err := NewLLMSettingsManager(context.Background(), Config{
+		LLMProvider:   domain.LLMProviderRulebased,
+		LLMTimeout:    5 * time.Second,
+		LLMConfigFile: filepath.Join(t.TempDir(), "llm-settings.json"),
+	}, observability.NewLogger(), retriever.NewLibrary())
+	if err != nil {
+		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
+	}
+
+	if _, err := manager.Save(context.Background(), domain.LLMSettingsInput{
+		Provider: domain.LLMProviderOpenAICompatible,
+		BaseURL:  server.URL,
+		APIKey:   "saved-key",
+		Model:    "model-a",
+	}); err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	items, err := manager.ListModels(context.Background(), domain.LLMSettingsInput{
+		Provider:           domain.LLMProviderOpenAICompatible,
+		BaseURL:            server.URL,
+		KeepExistingAPIKey: true,
+	})
+	if err != nil {
+		t.Fatalf("ListModels returned error: %v", err)
+	}
+
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(items))
+	}
+	if items[0].ID != "model-a" || items[1].ID != "model-z" {
+		t.Fatalf("expected sorted models, got %#v", items)
+	}
+}

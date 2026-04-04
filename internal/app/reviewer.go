@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 	openaireviewer "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/infrastructure/model/openai"
 	rulebasedmodel "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/infrastructure/model/rulebased"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/observability"
@@ -12,16 +13,16 @@ import (
 )
 
 func buildSpecialistReviewer(_ context.Context, cfg Config, logger *observability.Logger, store ports.KnowledgeStore) (ports.SpecialistReviewer, error) {
-	switch strings.TrimSpace(strings.ToLower(cfg.LLMProvider)) {
-	case "", "rulebased":
+	switch domain.NormalizeLLMProvider(cfg.LLMProvider) {
+	case domain.LLMProviderRulebased:
 		logger.Info("reviewer.specialist", "backend", "rulebased")
 		return rulebasedmodel.NewReviewer(store, store), nil
-	case "openai_compatible":
+	case domain.LLMProviderOpenAICompatible:
 		if strings.TrimSpace(cfg.LLMAPIKey) == "" {
-			return nil, errors.New("AEGIS_LLM_API_KEY is required when AEGIS_LLM_PROVIDER=openai_compatible")
+			return nil, errors.New("启用外部模型前，请先填写访问密钥。")
 		}
 		if strings.TrimSpace(cfg.LLMModel) == "" {
-			return nil, errors.New("AEGIS_LLM_MODEL is required when AEGIS_LLM_PROVIDER=openai_compatible")
+			return nil, errors.New("启用外部模型前，请先选择模型。")
 		}
 
 		reviewer := openaireviewer.NewReviewer(openaireviewer.Config{
@@ -35,6 +36,6 @@ func buildSpecialistReviewer(_ context.Context, cfg Config, logger *observabilit
 		logger.Info("reviewer.specialist", "backend", "openai_compatible", "model", cfg.LLMModel)
 		return reviewer, nil
 	default:
-		return nil, errors.New("AEGIS_LLM_PROVIDER is invalid, supported values are rulebased and openai_compatible")
+		return nil, errors.New("当前模型接入方式不受支持。")
 	}
 }

@@ -13,6 +13,7 @@ const defaultAlertLockTTL = 12 * time.Hour
 const defaultLLMProvider = "rulebased"
 const defaultLLMBaseURL = "https://api.openai.com/v1"
 const defaultLLMTimeout = 30 * time.Second
+const defaultLLMConfigFile = "runtime/llm-settings.json"
 const defaultRetrieverProvider = "embedded"
 const defaultKnowledgeFile = "config/knowledge/default.json"
 
@@ -30,6 +31,7 @@ type Config struct {
 	LLMAPIKey           string
 	LLMModel            string
 	LLMTimeout          time.Duration
+	LLMConfigFile       string
 	RetrieverProvider   string
 	KnowledgeFile       string
 	BearerToken         string
@@ -86,6 +88,11 @@ func LoadConfig() Config {
 		llmBaseURL = defaultLLMBaseURL
 	}
 
+	llmConfigFile := os.Getenv("AEGIS_LLM_CONFIG_FILE")
+	if llmConfigFile == "" {
+		llmConfigFile = defaultLLMConfigFile
+	}
+
 	retrieverProvider := os.Getenv("AEGIS_RETRIEVER_PROVIDER")
 	if retrieverProvider == "" {
 		retrieverProvider = defaultRetrieverProvider
@@ -115,6 +122,7 @@ func LoadConfig() Config {
 		LLMAPIKey:           os.Getenv("AEGIS_LLM_API_KEY"),
 		LLMModel:            os.Getenv("AEGIS_LLM_MODEL"),
 		LLMTimeout:          llmTimeout,
+		LLMConfigFile:       llmConfigFile,
 		RetrieverProvider:   retrieverProvider,
 		KnowledgeFile:       knowledgeFile,
 		BearerToken:         bearerToken,
