@@ -1,12 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ElTag } from 'element-plus'
 
 import { formatStatusLabel } from '@/lib/format'
 import type { TaskStatus } from '@/types/aegis'
-
-type TagTone = 'success' | 'warning' | 'danger' | 'info'
-type TagEffect = 'light' | 'plain'
 
 const props = defineProps<{
   status?: TaskStatus
@@ -17,33 +13,34 @@ const appearance = computed(() => {
     case 'completed':
       return {
         label: formatStatusLabel(props.status),
-        type: 'success' as TagTone,
-        effect: 'light' as TagEffect,
+        class: 'status-badge-completed',
+        dotClass: 'bg-[var(--app-success)]',
       }
     case 'awaiting_human_review':
       return {
         label: formatStatusLabel(props.status),
-        type: 'warning' as TagTone,
-        effect: 'light' as TagEffect,
+        class: 'status-badge-awaiting',
+        dotClass: 'bg-[var(--app-warning)]',
       }
     case 'failed':
       return {
         label: formatStatusLabel(props.status),
-        type: 'danger' as TagTone,
-        effect: 'light' as TagEffect,
+        class: 'status-badge-failed',
+        dotClass: 'bg-[var(--app-danger)]',
       }
     default:
       return {
         label: formatStatusLabel(props.status),
-        type: 'info' as TagTone,
-        effect: 'plain' as TagEffect,
+        class: 'status-badge-pending',
+        dotClass: 'bg-[var(--app-info)]',
       }
   }
 })
 </script>
 
 <template>
-  <ElTag class="status-pill status-badge" :type="appearance.type" :effect="appearance.effect">
+  <span class="status-badge-custom" :class="appearance.class">
+    <span class="status-dot" :class="appearance.dotClass" />
     {{ appearance.label }}
-  </ElTag>
+  </span>
 </template>

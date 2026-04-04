@@ -7,11 +7,15 @@ import {
   Connection,
   Clock,
   DataAnalysis,
+  Document,
   EditPen,
+  Grid,
   Histogram,
+  House,
   Reading,
   Refresh,
   Search,
+  Setting,
   Tickets,
   UploadFilled,
   WarningFilled,
@@ -31,6 +35,10 @@ type IconName =
   | 'reading'
   | 'tickets'
   | 'warn-triangle'
+  | 'house'
+  | 'document'
+  | 'grid'
+  | 'setting'
 
 const props = defineProps<{
   name: IconName
@@ -64,6 +72,14 @@ const iconComponent = computed(() => {
       return Tickets
     case 'warn-triangle':
       return WarningFilled
+    case 'house':
+      return House
+    case 'document':
+      return Document
+    case 'grid':
+      return Grid
+    case 'setting':
+      return Setting
     default:
       return WarningFilled
   }
