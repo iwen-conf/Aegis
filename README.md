@@ -34,6 +34,12 @@ make health
 make test
 ```
 
+运行完整验证：
+
+```bash
+make verify
+```
+
 完整本地依赖：
 
 ```bash
