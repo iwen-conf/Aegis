@@ -221,10 +221,25 @@
 
 ## Model Settings Runtime Plan
 
-- [ ] Add a runtime-managed model settings controller with file persistence and hot-swappable reviewer updates.
-- [ ] Expose admin endpoints to read current model settings, fetch available models, and save settings.
-- [ ] Extend the web workspace settings panel to edit Base URL, API key, model backend, fetch model choices, and save changes.
-- [ ] Re-run formatting, backend tests, and frontend build verification.
+- [x] Add a runtime-managed model settings controller with file persistence and hot-swappable reviewer updates.
+- [x] Expose admin endpoints to read current model settings, fetch available models, and save settings.
+- [x] Extend the web workspace settings panel to edit Base URL, API key, model backend, fetch model choices, and save changes.
+- [x] Re-run formatting, backend tests, and frontend build verification.
+
+## Model Settings Runtime Review
+
+- Added a runtime-managed model settings controller that persists service-side model configuration and hot-swaps the active reviewer implementation.
+- Exposed admin endpoints for reading current model settings, retrieving model options, and saving updated settings.
+- Extended the workspace settings popover so it now separates local connection saving from service-side model saving.
+- Added front-end API bindings and state management for current model settings, model list refresh, and save feedback.
+- Added exit-path actions for restoring the current service-side settings, disabling the external model path, and clearing a saved external access key after switching back to the built-in reviewer.
+- Added Playwright-based UI smoke coverage for the model settings flow, including external-model save, built-in-mode key clearing, and a UI-driven contract submission that verifies external model findings reach the review result.
+- Removed the frontend's global `ElementPlus` installation and refined Vite manual chunk splitting so `element-plus`, router, and request code no longer collapse back into one oversized vendor bundle.
+- Extended the existing Gitea CI workflow so it now installs Playwright Chromium and runs the frontend browser smoke tests before the production build step.
+- Added a consolidated `make verify` path so local verification and CI now share the same backend-test, frontend-build, and browser-smoke sequence.
+- Aligned the live delivery docs with the current repository state by replacing stale OpenAPI YAML references with `make verify`, HTTP guide links, and the new service-side model-settings endpoints.
+- Cleaned the active release drafts and submission helper scripts so they no longer reference removed OpenAPI YAML files and instead point to the current verification and HTTP-guide entrypoints.
+- Re-ran `go test ./...` and `npm run build` successfully after wiring the full settings flow.
 
 ## Hertz Migration Plan
 
@@ -406,19 +421,21 @@
 - Summarized the current service capabilities, startup paths, docs, and examples.
 - Verified the README file exists and references the current documentation set.
 
-## OpenAPI Plan
+## OpenAPI Plan (Archived)
 
 - [x] Add a static OpenAPI specification file for the current HTTP surface.
 - [x] Serve the specification from the running service.
 - [x] Link the spec location from the integration docs.
 - [x] Re-run formatting, tests, and a live route check.
 
-## OpenAPI Review
+## OpenAPI Review (Archived)
 
 - Added `openapi/openapi.yaml` and an embedded copy under the HTTP transport package.
 - Exposed `/openapi.yaml` and `/openapi/openapi.yaml`.
 - Updated the HTTP integration docs to point to the OpenAPI entrypoints.
 - Re-ran `gofmt`, `go test ./...`, and verified the live spec endpoint.
+- Historical note:
+  These OpenAPI YAML assets and routes were removed later in the branch. Current delivery and verification now rely on the HTTP guides under `docs/06-接入与部署/`, `make verify`, and the Playwright browser smoke tests instead.
 
 ## Release Notes Plan
 
