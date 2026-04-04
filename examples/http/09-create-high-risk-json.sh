@@ -3,8 +3,9 @@ set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
 IDEMPOTENCY_KEY="${IDEMPOTENCY_KEY:-example-create-high-risk-$(date +%s)}"
+. "$(dirname "$0")/auth.sh"
 
-curl -s -X POST "${BASE_URL}/v1/reviews" \
+auth_curl -X POST "${BASE_URL}/v1/reviews" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: ${IDEMPOTENCY_KEY}" \
   -d '{

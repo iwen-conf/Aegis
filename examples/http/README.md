@@ -4,8 +4,10 @@ These examples assume:
 
 ```bash
 export BASE_URL=http://127.0.0.1:8080
-export ADMIN_TOKEN=replace-with-admin-token
+export ACCESS_TOKEN=replace-with-access-token
 ```
+
+If the service is running without a configured Bearer Token, you can skip `ACCESS_TOKEN`. For backward compatibility, `ADMIN_TOKEN` is still accepted by the scripts.
 
 Run the service first:
 

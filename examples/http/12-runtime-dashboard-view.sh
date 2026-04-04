@@ -3,6 +3,7 @@ set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
 LIMIT="${LIMIT:-10}"
+. "$(dirname "$0")/auth.sh"
 
 if ! command -v jq >/dev/null 2>&1; then
   echo "This example requires jq." >&2
@@ -10,7 +11,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 echo '--- RECENT TASKS ---'
-curl -s "${BASE_URL}/v1/reviews?limit=${LIMIT}" | jq '{
+auth_curl "${BASE_URL}/v1/reviews?limit=${LIMIT}" | jq '{
   message,
   items: [
     .data.items[] | {
@@ -27,7 +28,7 @@ curl -s "${BASE_URL}/v1/reviews?limit=${LIMIT}" | jq '{
 
 echo
 echo '--- WAITING FOR HUMAN REVIEW ---'
-curl -s "${BASE_URL}/v1/reviews?status=awaiting_human_review&limit=${LIMIT}" | jq '{
+auth_curl "${BASE_URL}/v1/reviews?status=awaiting_human_review&limit=${LIMIT}" | jq '{
   message,
   items: [
     .data.items[] | {

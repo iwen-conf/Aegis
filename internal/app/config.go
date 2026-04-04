@@ -32,7 +32,7 @@ type Config struct {
 	LLMTimeout          time.Duration
 	RetrieverProvider   string
 	KnowledgeFile       string
-	AdminBearerToken    string
+	BearerToken         string
 }
 
 func LoadConfig() Config {
@@ -96,6 +96,11 @@ func LoadConfig() Config {
 		knowledgeFile = defaultKnowledgeFile
 	}
 
+	bearerToken := os.Getenv("AEGIS_BEARER_TOKEN")
+	if bearerToken == "" {
+		bearerToken = os.Getenv("AEGIS_ADMIN_BEARER_TOKEN")
+	}
+
 	return Config{
 		HTTPAddr:            addr,
 		PostgresDSN:         os.Getenv("AEGIS_POSTGRES_DSN"),
@@ -112,6 +117,6 @@ func LoadConfig() Config {
 		LLMTimeout:          llmTimeout,
 		RetrieverProvider:   retrieverProvider,
 		KnowledgeFile:       knowledgeFile,
-		AdminBearerToken:    os.Getenv("AEGIS_ADMIN_BEARER_TOKEN"),
+		BearerToken:         bearerToken,
 	}
 }

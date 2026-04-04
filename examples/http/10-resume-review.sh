@@ -7,8 +7,9 @@ REVIEWER="${2:-法务负责人}"
 ACTION="${3:-needs_changes}"
 NOTES="${4:-请调整付款节点、争议解决条款和成果归属。}"
 IDEMPOTENCY_KEY="${IDEMPOTENCY_KEY:-example-resume-review-${TASK_ID}-$(date +%s)}"
+. "$(dirname "$0")/auth.sh"
 
-curl -s -X POST "${BASE_URL}/v1/reviews/${TASK_ID}/resume" \
+auth_curl -X POST "${BASE_URL}/v1/reviews/${TASK_ID}/resume" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: ${IDEMPOTENCY_KEY}" \
   -d "{

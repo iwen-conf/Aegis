@@ -74,7 +74,7 @@ make compose-up
 
 ## 关键说明
 
-- 后台接口 `/v1/admin/*` 可通过 `AEGIS_ADMIN_BEARER_TOKEN` 启用 Bearer Token 鉴权。
+- 配置 `AEGIS_BEARER_TOKEN` 后，审查接口 `/v1/reviews*` 和后台接口 `/v1/admin/*` 都会启用 Bearer Token 鉴权；旧变量 `AEGIS_ADMIN_BEARER_TOKEN` 仍可兼容使用。
 - 写接口支持 `Idempotency-Key`。
 - 任务对象带 `version`，存储层已启用乐观并发保护。
 - 审查任务支持 `rerun` 创建新版本，并可按 `root_task_id` 查看版本链。

@@ -95,7 +95,7 @@ func New() (*Application, error) {
 	reviewRunner := adkrunner.NewReviewRunner(reviewService)
 	knowledgeService := service.NewKnowledgeService(knowledgeStore)
 	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, httptransport.AuthConfig{
-		AdminBearerToken: cfg.AdminBearerToken,
+		BearerToken: cfg.BearerToken,
 	})
 
 	server := &http.Server{

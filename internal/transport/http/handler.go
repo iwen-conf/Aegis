@@ -60,6 +60,36 @@ type resumeReviewRequest struct {
 	Notes    string `json:"notes"`
 }
 
+var trustedClientMessages = map[string]struct{}{
+	"请提供合同名称":        {},
+	"请提供合同正文或上传合同文件": {},
+	"当前文件中没有识别到可审查的文本内容，请确认文件不是扫描件或空白文件。":        {},
+	"当前文件类型暂不支持，请上传 .txt、.docx 或可复制文本的 .pdf 文件。": {},
+	"无法读取当前 Word 文件，请确认文件完整后再重试。":                {},
+	"无法读取当前 Word 文件的正文内容，请稍后重试。":                 {},
+	"当前 Word 文件的正文内容无法解析，请确认文件未损坏。":              {},
+	"当前 Word 文件没有识别到正文内容。":                       {},
+	"无法读取当前 PDF 文件，请确认文件完整且未损坏。":                 {},
+	"当前 PDF 文件中的文本无法提取，请确认它不是扫描图片版。":             {},
+	"当前 PDF 文件中的文本无法完整读取，请稍后重试。":                 {},
+	"当前提交方式无法识别，请检查后重试。":                         {},
+	"提交内容无法识别，请检查后重试。":                           {},
+	"上传内容无法读取，请确认文件大小和格式后重试。":                    {},
+	"请上传合同文件后再提交。":                               {},
+	"合同文件读取失败，请重新上传。":                            {},
+	"当前只支持粘贴合同正文或上传合同文件。":                        {},
+	"知识片段分类不能为空":                                 {},
+	"知识片段编号不能为空":                                 {},
+	"知识片段标题不能为空":                                 {},
+	"知识片段来源不能为空":                                 {},
+	"知识库内容无法识别，请检查内容格式后重试。":                      {},
+	"知识库文件无法读取，请检查文件大小和格式后重试。":                   {},
+	"请上传知识库文件后再提交。":                              {},
+	"知识库文件内容无法识别，请检查后重试。":                        {},
+	"当前只支持直接提交知识库内容或上传知识库文件。":                    {},
+	"当前报告导出格式暂不支持":                               {},
+}
+
 func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, reviewRunner *adkrunner.ReviewRunner, knowledgeService *service.KnowledgeService, authConfig AuthConfig) *Handler {
 	return &Handler{
 		logger:           logger,
@@ -97,8 +127,8 @@ func (h *Handler) Routes() http.Handler {
 	reviewMux.HandleFunc("POST /v1/reviews/{taskID}/resume", h.handleResumeReview)
 
 	root.Handle("/v1/admin/", adminAuthMiddleware(h.authConfig, adminMux))
-	root.Handle("/v1/reviews", reviewMux)
-	root.Handle("/v1/reviews/", reviewMux)
+	root.Handle("/v1/reviews", reviewAuthMiddleware(h.authConfig, reviewMux))
+	root.Handle("/v1/reviews/", reviewAuthMiddleware(h.authConfig, reviewMux))
 
 	return root
 }
@@ -208,7 +238,7 @@ func (h *Handler) handleUpsertKnowledge(w http.ResponseWriter, r *http.Request) 
 	category := domain.NormalizeKnowledgeCategory(request.Category)
 	if err := h.knowledgeService.UpsertKnowledge(r.Context(), category, request.Snippet); err != nil {
 		h.logger.Error("knowledge.upsert_failed", "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRequestError(w, http.StatusBadRequest, err, "知识片段暂时无法保存，请检查内容后重试。")
 		return
 	}
 
@@ -223,7 +253,7 @@ func (h *Handler) handleDeleteKnowledge(w http.ResponseWriter, r *http.Request) 
 
 	if err := h.knowledgeService.DeleteKnowledge(r.Context(), category, snippetID); err != nil {
 		h.logger.Error("knowledge.delete_failed", "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRequestError(w, http.StatusBadRequest, err, "知识片段暂时无法删除，请稍后重试。")
 		return
 	}
 
@@ -235,7 +265,7 @@ func (h *Handler) handleDeleteKnowledge(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) handleImportKnowledge(w http.ResponseWriter, r *http.Request) {
 	catalog, err := parseKnowledgeImportRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRequestError(w, http.StatusBadRequest, err, "知识库内容暂时无法读取，请检查后重试。")
 		return
 	}
 
@@ -255,14 +285,14 @@ func (h *Handler) handleImportKnowledge(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 	request, err := parseCreateReviewRequest(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRequestError(w, http.StatusBadRequest, err, "当前合同暂时无法提交，请检查内容后重试。")
 		return
 	}
 
 	task, runtime, err := h.reviewRunner.Start(r.Context(), request)
 	if err != nil {
 		h.logger.Error("review.create_failed", "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRequestError(w, http.StatusBadRequest, err, "当前合同暂时无法提交，请检查内容后重试。")
 		return
 	}
 
@@ -272,14 +302,14 @@ func (h *Handler) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 func parseCreateReviewRequest(r *http.Request) (domain.CreateReviewRequest, error) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil && r.Header.Get("Content-Type") != "" {
-		return domain.CreateReviewRequest{}, errors.New("请求头中的内容类型无法识别，请检查后重试。")
+		return domain.CreateReviewRequest{}, errors.New("当前提交方式无法识别，请检查后重试。")
 	}
 
 	switch {
 	case mediaType == "", mediaType == "application/json":
 		var request createReviewRequest
 		if err := decodeJSON(r, &request); err != nil {
-			return domain.CreateReviewRequest{}, errors.New("请求内容无法识别，请检查字段格式后重试。")
+			return domain.CreateReviewRequest{}, errors.New("提交内容无法识别，请检查后重试。")
 		}
 		return domain.CreateReviewRequest{
 			ContractName:   request.ContractName,
@@ -311,7 +341,7 @@ func parseCreateReviewRequest(r *http.Request) (domain.CreateReviewRequest, erro
 			IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 		}, nil
 	default:
-		return domain.CreateReviewRequest{}, errors.New("当前只支持 JSON 或 multipart 文件上传请求。")
+		return domain.CreateReviewRequest{}, errors.New("当前只支持粘贴合同正文或上传合同文件。")
 	}
 }
 
@@ -498,7 +528,7 @@ func (h *Handler) writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "当前复核记录已失效，请刷新任务后重试。")
 	default:
 		h.logger.Error("review.request_failed", "error", err)
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRequestError(w, http.StatusBadRequest, err, "当前请求暂时无法处理，请检查内容后重试。")
 	}
 }
 
@@ -513,14 +543,14 @@ func decodeJSON(r *http.Request, target any) error {
 func parseKnowledgeImportRequest(r *http.Request) (domain.KnowledgeCatalog, error) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil && r.Header.Get("Content-Type") != "" {
-		return domain.KnowledgeCatalog{}, errors.New("请求头中的内容类型无法识别，请检查后重试。")
+		return domain.KnowledgeCatalog{}, errors.New("当前提交方式无法识别，请检查后重试。")
 	}
 
 	switch {
 	case mediaType == "", mediaType == "application/json":
 		var catalog domain.KnowledgeCatalog
 		if err := decodeJSON(r, &catalog); err != nil {
-			return domain.KnowledgeCatalog{}, errors.New("知识库内容无法识别，请检查 JSON 格式后重试。")
+			return domain.KnowledgeCatalog{}, errors.New("知识库内容无法识别，请检查内容格式后重试。")
 		}
 		return catalog, nil
 	case strings.HasPrefix(mediaType, "multipart/form-data"):
@@ -536,11 +566,11 @@ func parseKnowledgeImportRequest(r *http.Request) (domain.KnowledgeCatalog, erro
 
 		var catalog domain.KnowledgeCatalog
 		if err := json.NewDecoder(file).Decode(&catalog); err != nil {
-			return domain.KnowledgeCatalog{}, errors.New("知识库 JSON 文件格式无法识别，请检查后重试。")
+			return domain.KnowledgeCatalog{}, errors.New("知识库文件内容无法识别，请检查后重试。")
 		}
 		return catalog, nil
 	default:
-		return domain.KnowledgeCatalog{}, errors.New("当前只支持 JSON 或 multipart 文件上传请求。")
+		return domain.KnowledgeCatalog{}, errors.New("当前只支持直接提交知识库内容或上传知识库文件。")
 	}
 }
 
@@ -570,4 +600,25 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	writeJSON(w, status, responseEnvelope{
 		Message: message,
 	})
+}
+
+func writeRequestError(w http.ResponseWriter, status int, err error, fallback string) {
+	writeError(w, status, clientErrorMessage(err, fallback))
+}
+
+func clientErrorMessage(err error, fallback string) string {
+	if err == nil {
+		return fallback
+	}
+
+	message := strings.TrimSpace(err.Error())
+	if message == "" {
+		return fallback
+	}
+
+	if _, ok := trustedClientMessages[message]; ok {
+		return message
+	}
+
+	return fallback
 }

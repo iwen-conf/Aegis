@@ -36,7 +36,7 @@
 ### `POST /v1/reviews`
 
 说明：创建审查任务  
-鉴权：不需要  
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`  
 幂等：支持 `Idempotency-Key`
 
 请求方式：
@@ -63,7 +63,7 @@ JSON 字段：
 ### `GET /v1/reviews`
 
 说明：列表查询  
-鉴权：不需要
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`
 
 查询参数：
 
@@ -80,12 +80,12 @@ JSON 字段：
 ### `GET /v1/reviews/{taskID}`
 
 说明：查看任务详情  
-鉴权：不需要
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`
 
 ### `GET /v1/reviews/{taskID}/runtime`
 
 说明：查看任务统一运行态  
-鉴权：不需要
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`
 
 适用场景：
 
@@ -95,22 +95,22 @@ JSON 字段：
 ### `GET /v1/reviews/{taskID}/timeline`
 
 说明：查看任务时间线  
-鉴权：不需要
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`
 
 ### `GET /v1/reviews/{taskID}/versions`
 
 说明：查看同一任务链的版本列表  
-鉴权：不需要
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`
 
 ### `GET /v1/reviews/{taskID}/report`
 
 说明：查看结构化报告  
-鉴权：不需要
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`
 
 ### `GET /v1/reviews/{taskID}/report/export`
 
 说明：导出报告  
-鉴权：不需要
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`
 
 查询参数：
 
@@ -120,7 +120,7 @@ JSON 字段：
 ### `POST /v1/reviews/{taskID}/resume`
 
 说明：提交人工复核结论  
-鉴权：不需要  
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`  
 幂等：支持 `Idempotency-Key`
 
 请求字段：
@@ -134,13 +134,13 @@ JSON 字段：
 ### `POST /v1/reviews/{taskID}/rerun`
 
 说明：从历史任务创建新版本审查  
-鉴权：不需要  
+鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`  
 幂等：支持 `Idempotency-Key`
 
 ## 后台接口
 
 说明：全部位于 `/v1/admin/*`  
-鉴权：如果配置了 `AEGIS_ADMIN_BEARER_TOKEN`，则必须带 `Authorization: Bearer <token>`
+鉴权：如果配置了 `AEGIS_BEARER_TOKEN`（或兼容变量 `AEGIS_ADMIN_BEARER_TOKEN`），则必须带 `Authorization: Bearer <token>`
 
 ### `GET /v1/admin/overview`
 
