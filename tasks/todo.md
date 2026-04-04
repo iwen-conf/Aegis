@@ -496,3 +496,142 @@
 - Refactored the main workspace composable to move task lists, admin panels, task detail, version lineage, and report loading onto query keys plus targeted refetch paths.
 - Kept create, resume, rerun, and report download actions compatible with the existing UI while switching their request plumbing to the new axios-based API layer.
 - Rebuilt the Vite 8 frontend and ran a browser smoke check to confirm the workspace still loads with the new query layer.
+
+## Frontend Bundle Review
+
+- Added manual vendor chunk splitting in the Vite build so framework, request, query, and Element Plus code no longer ship in a single application chunk.
+- Reduced the main application chunk from a single ~500KB+ build artifact to a smaller app chunk plus separated vendor chunks, with the largest JavaScript chunk dropping to about 390KB after minification.
+- Verified the new build output with `cd web && npm run build`, and the previous Vite chunk-size warning no longer appears.
+
+## Frontend Async Split Review
+
+- Extracted the task detail drawer into its own async Vue component so low-frequency detail UI is no longer bundled into the initial application code path.
+- Refined Element Plus chunking into smaller feature-oriented chunks for base controls, forms, tables, and detail-only UI.
+- Reduced the main application chunk again to roughly 38KB, moved the drawer shell into its own ~16KB chunk, and brought the largest remaining Element Plus JavaScript chunk down to about 247KB after minification.
+- Rebuilt the Vite frontend and restarted the managed local frontend session to serve the updated split output.
+
+## Frontend Base Trim Review
+
+- Replaced a batch of light Element Plus primitives with local UI pieces, including notices, empty states, status pills, action buttons, details disclosure, and in-page toast feedback.
+- Replaced the review list table with a native responsive layout so the dedicated Element Plus table chunk is no longer emitted.
+- Reduced the largest remaining Element Plus JavaScript chunk further to about 186KB after minification, while keeping the main application chunk near 39KB.
+- Rebuilt the frontend and ran another browser smoke check against the restarted local dev server.
+
+## Frontend Form Trim Review
+
+- Replaced the remaining Element Plus form controls with local input, textarea, select, and file-dropzone components.
+- Removed the dedicated Element Plus form chunk entirely from the production build and simplified the associated styling layer.
+- Reduced the largest remaining Element Plus JavaScript chunk again to about 99KB after minification, with the main application chunk at about 42KB.
+- Rebuilt the frontend, restarted the managed local frontend session, and ran another browser smoke check against the refreshed workspace.
+
+## Frontend Dependency Exit Review
+
+- Replaced the remaining Element Plus detail UI and icon usage with local drawer, tab, timeline, and SVG icon implementations.
+- Removed `element-plus`, `@element-plus/icons-vue`, and `unplugin-vue-components` from the frontend dependency graph and deleted the generated component declaration file.
+- Reduced the production build to app, drawer, Vue runtime, axios, and TanStack Query chunks only, with no remaining Element Plus bundle output.
+- Rebuilt the frontend, restarted the managed local frontend session, and ran another browser smoke check against the final dependency-trimmed workspace.
+
+## Frontend Query Trim Review
+
+- Removed `@tanstack/vue-query` and rewrote the workspace data layer back to a lighter local composable while keeping the axios request layer in place.
+- Simplified the frontend bootstrap by removing the Vue Query plugin and query client setup from the app entry.
+- Reduced the production build to Vue runtime, axios, the main app chunk, and the async detail drawer chunk only.
+- Rebuilt the frontend, restarted the managed local frontend session, and ran another browser smoke check against the query-trimmed workspace.
+
+## Frontend Regression Review
+
+- Restored initial workspace loading on page mount after the query-layer removal so the homepage no longer starts empty.
+- Verified a real create-review flow still opens the detail drawer and renders the review result after submission.
+- Updated status and knowledge category filters to refresh automatically on selection change, then verified both filter paths against the running frontend.
+- Rebuilt the frontend and restarted the managed local frontend session after the regression fixes.
+
+## Frontend Detail Access Review
+
+- Switched task-list detail entry points from component event wiring to native hash links so the workspace can deep-link directly to a specific task drawer.
+- Added hash-based drawer bootstrapping on page load and hash-change handling so `#task/<task_id>` opens the corresponding detail view automatically.
+- Verified the direct hash path in the browser by opening a completed task URL and confirming the detail drawer renders on first load.
+- Verified that closing the detail drawer clears the task hash from the URL, so the deep-link path now supports both entry and exit cleanly.
+
+## Frontend Canonical Detail Link Review
+
+- Upgraded task detail links from hash-only links to canonical `?task=<id>` URLs while keeping legacy hash parsing as a fallback.
+- Updated drawer open and close behavior so the URL stays in sync with the currently viewed task and returns to a clean URL when the drawer closes.
+- Verified the canonical detail URL in the browser by opening a completed task with `?task=<id>` and confirming the detail drawer loads on first paint, then verified that closing the drawer clears the query parameter.
+
+## Frontend Live Status Plan
+
+- [x] Carry the backend `runtime` envelope through the frontend type and API layer instead of dropping it.
+- [x] Add lightweight live refresh for active contracts so the workspace keeps itself up to date while a contract is still moving.
+- [x] Surface clear next-step guidance in the list and detail views, and correct the detail drawer to show revision-based version numbers.
+- [x] Rebuild the frontend and confirm the updated workspace still passes a production build.
+
+## Frontend Live Status Review
+
+- Added typed task-level `runtime` support in the frontend API layer and used it to keep the selected contract state aligned with the backend runtime projection.
+- Added lightweight live refresh for active contracts, including periodic workspace sync on visible tabs and focused runtime refresh for the open detail drawer.
+- Added explicit next-step copy to both the task list and the detail drawer so users can see what to do next without inferring from raw status alone.
+- Corrected the detail drawer version badge to prefer `revision` instead of exposing the optimistic concurrency `version` counter as a customer-visible version number.
+- Verified the result with `cd web && npm run build`.
+
+## Access And CI Hardening Plan
+
+- [x] Introduce a unified Bearer Token config for protected review and admin routes, while keeping the existing admin token env name as a compatibility fallback.
+- [x] Extend HTTP middleware and route wiring so review routes are protected when a token is configured, and add focused transport tests.
+- [x] Update the frontend request layer, example scripts, and customer-facing copy so a configured token is sent consistently without breaking local demo defaults.
+- [x] Add a minimal Gitea-compatible CI workflow for Go tests, frontend build, and Docker build verification.
+- [x] Re-run the relevant automated and live verification paths, then capture the review summary and rollback notes.
+
+## Access And CI Hardening Review
+
+- Added unified Bearer Token handling through `AEGIS_BEARER_TOKEN`, with `AEGIS_ADMIN_BEARER_TOKEN` retained as a compatibility fallback.
+- Protected both `/v1/reviews*` and `/v1/admin/*` when a token is configured, and added focused transport tests for missing and valid review authorization.
+- Updated the frontend request client to automatically send the configured token across protected flows while preserving no-token local demo behavior.
+- Added shared HTTP example auth handling plus documentation updates so scripts continue to work in both protected and demo modes.
+- Added `.gitea/workflows/ci.yml` for Go tests, frontend build, and Docker image build verification.
+- Verified the result with `go test ./...`, `cd web && npm run build`, a protected live run on `:18080`, and an unprotected demo-mode run on `:18081`.
+
+## Error Copy Hardening Plan
+
+- [x] Inventory every HTTP path that still returns `err.Error()` and group them by stable customer-facing outcome.
+- [x] Introduce a centralized HTTP error-mapping path that preserves domain semantics without leaking internal wording.
+- [x] Add focused transport tests to lock the new copy down for create-review and knowledge-management failures.
+- [x] Re-run backend tests and record the remaining residual risks.
+
+## Error Copy Hardening Review
+
+- Added a centralized trusted-message whitelist plus fallback mapping in the HTTP layer, so known input and parsing prompts are preserved while unexpected internal errors are downgraded to stable customer-facing copy.
+- Replaced the remaining `writeError(..., err.Error())` paths for review creation, knowledge operations, and the generic review-domain fallback branch.
+- Tightened a few parser-facing messages to remove raw protocol wording such as direct `JSON / multipart` exposure from customer-visible errors.
+- Added focused transport tests covering both preserved validation prompts and masked internal failures.
+- Verified the result with `go test ./...`.
+
+## Element Plus Restoration Review
+
+- Restored `element-plus` and `@element-plus/icons-vue` to the frontend dependency graph and mounted Element Plus in the app entry.
+- Switched the shared UI base layer back onto Element Plus for buttons, inputs, selects, textarea, alerts, empty states, upload, status tags, and notifications.
+- Kept the current page composition and business logic intact while correcting the underlying UI stack to match the required `Vue + Element Plus` direction.
+- Rebuilt the frontend and restarted the managed local frontend session on `127.0.0.1:5173`.
+
+## Element Plus UI Convergence Review
+
+- Converted the core visible UI surface onto Element Plus presentation components, including cards, radio-button mode switching, table, tags, drawer, tabs, timeline, upload, and icon rendering.
+- Kept the existing Aegis workspace information architecture and customer-facing copy, but moved the main data-display and interaction shell back to Element Plus.
+- Verified the result with `cd web && npm run build` and a managed frontend restart.
+
+## Element Plus UI Main-Surface Review
+
+- Replaced the homepage top summary area, connection panel, next-step notice area, knowledge cards, and work tips with direct Element Plus components such as `ElCard`, `ElDescriptions`, `ElCollapse`, `ElAlert`, and `ElTag`.
+- Preserved the existing task and knowledge data flow while making the visible shell more clearly align with a full Element Plus interface instead of a custom presentation layer.
+- Rebuilt the frontend and restarted the managed local frontend session on `127.0.0.1:5173`.
+
+## Element Plus UI Direct-Usage Review
+
+- Replaced the remaining major wrapper usage in `App.vue`, `ReviewComposer.vue`, `TaskTable.vue`, and `TaskDetailDrawer.vue` with direct Element Plus component calls for form fields, buttons, alerts, tables, descriptions, drawer content, and action areas.
+- Kept helper abstractions only where they already resolve directly to Element Plus primitives or icon bindings, while moving the main visible page implementation onto direct `Element Plus` usage.
+- Rebuilt the frontend and restarted the managed local frontend session on `127.0.0.1:5173`.
+
+## Radius Tightening Review
+
+- Lowered the Element Plus global radius tokens and reduced the remaining page-level hard-coded rounded classes across cards, panels, alerts, version items, upload areas, and helper surfaces.
+- Kept the current layout and spacing system intact while moving the interface away from the previous extra-rounded look.
+- Rebuilt the frontend and restarted the managed local frontend session on `127.0.0.1:5173`.
