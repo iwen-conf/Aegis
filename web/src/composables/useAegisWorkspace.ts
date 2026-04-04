@@ -1,4 +1,5 @@
 import { computed, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 
 import {
   createReviewFromFile,
@@ -309,7 +310,9 @@ export function useAegisWorkspace() {
       health.value = healthResponse.data
       recentTasks.value = reviewResponse.data.items ?? []
     } catch (error) {
-      workspaceError.value = getErrorMessage(error)
+      const msg = getErrorMessage(error)
+      workspaceError.value = msg
+      ElMessage.error(msg)
     } finally {
       loading.recent = false
     }
@@ -344,7 +347,9 @@ export function useAegisWorkspace() {
       const response = await getAdminOverview(config.value, 8)
       overview.value = response.data
     } catch (error) {
-      adminError.value = getErrorMessage(error)
+      const msg = getErrorMessage(error)
+      adminError.value = msg
+      ElMessage.error(msg)
     } finally {
       loading.admin = false
     }
@@ -371,7 +376,9 @@ export function useAegisWorkspace() {
       knowledgeSnippets.value = response.data.items ?? []
       knowledgeSummary.value = response.data.summary ?? null
     } catch (error) {
-      adminError.value = getErrorMessage(error)
+      const msg = getErrorMessage(error)
+      adminError.value = msg
+      ElMessage.error(msg)
     } finally {
       loading.knowledge = false
     }
@@ -394,7 +401,9 @@ export function useAegisWorkspace() {
       }
 
       taskVersions.value = []
-      versionsError.value = getErrorMessage(error)
+      const msg = getErrorMessage(error)
+      versionsError.value = msg
+      ElMessage.error(msg)
     } finally {
       if (activeDetailTaskID.value === taskID) {
         loading.versions = false
@@ -428,7 +437,9 @@ export function useAegisWorkspace() {
         return
       }
 
-      detailError.value = getErrorMessage(error)
+      const msg = getErrorMessage(error)
+      detailError.value = msg
+      ElMessage.error(msg)
     } finally {
       if (activeDetailTaskID.value === taskID) {
         loading.report = false
@@ -533,7 +544,9 @@ export function useAegisWorkspace() {
       taskVersions.value = []
       loading.report = false
       loading.versions = false
-      detailError.value = getErrorMessage(error)
+      const msg = getErrorMessage(error)
+      detailError.value = msg
+      ElMessage.error(msg)
     } finally {
       if (activeDetailTaskID.value === taskID) {
         loading.detail = false
@@ -702,7 +715,9 @@ export function useAegisWorkspace() {
       }
     } catch (error) {
       if (activeDetailTaskID.value === taskID) {
-        detailError.value = getErrorMessage(error)
+        const msg = getErrorMessage(error)
+        detailError.value = msg
+        ElMessage.error(msg)
       }
     }
   }

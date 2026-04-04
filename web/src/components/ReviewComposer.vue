@@ -94,9 +94,9 @@ defineExpose({ reset })
 </script>
 
 <template>
-  <div class="grid gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-    <div class="space-y-4">
-      <ElRadioGroup v-model="mode" size="large">
+  <div class="space-y-5">
+    <div class="flex items-center gap-3">
+      <ElRadioGroup v-model="mode" size="default">
         <ElRadioButton value="text">
           粘贴正文
         </ElRadioButton>
@@ -104,46 +104,44 @@ defineExpose({ reset })
           上传文件
         </ElRadioButton>
       </ElRadioGroup>
-
-      <ElForm label-position="top">
-        <div class="grid gap-4 md:grid-cols-2">
-          <ElFormItem label="合同名称">
-            <ElInput
-              v-model="contractName"
-              placeholder="例如：示例开发合同"
-              :maxlength="80"
-              show-word-limit
-            />
-          </ElFormItem>
-
-          <ElFormItem label="合同类型">
-            <ElSelect v-model="contractType" placeholder="请选择合同类型">
-              <ElOption
-                v-for="option in contractTypeOptions"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value"
-              />
-            </ElSelect>
-          </ElFormItem>
-        </div>
-      </ElForm>
     </div>
+
+    <ElForm label-position="top">
+      <div class="grid gap-4 md:grid-cols-2">
+        <ElFormItem label="合同名称">
+          <ElInput
+            v-model="contractName"
+            placeholder="例如：示例开发合同"
+            :maxlength="80"
+            show-word-limit
+          />
+        </ElFormItem>
+
+        <ElFormItem label="合同类型">
+          <ElSelect v-model="contractType" placeholder="请选择合同类型" class="w-full">
+            <ElOption
+              v-for="option in contractTypeOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </ElSelect>
+        </ElFormItem>
+      </div>
+    </ElForm>
 
     <div class="space-y-3">
       <template v-if="mode === 'text'">
-        <span class="field-label">合同正文</span>
         <ElInput
           v-model="content"
           type="textarea"
-          :rows="8"
+          :rows="6"
           resize="vertical"
           placeholder="粘贴需要审查的合同内容，系统会自动整理重点并给出下一步建议。"
         />
       </template>
 
       <template v-else>
-        <span class="field-label">合同文件</span>
         <ElUpload
           drag
           action="#"
@@ -167,7 +165,7 @@ defineExpose({ reset })
 
         <div
           v-if="selectedFile"
-          class="flex items-center justify-between gap-3 rounded-[10px] bg-[var(--app-subtle)] px-4 py-3"
+          class="flex items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[var(--app-surface)] border border-[var(--app-line)] px-4 py-3"
         >
           <div class="min-w-0">
             <p class="truncate text-sm font-semibold text-[var(--app-ink)]">
@@ -180,15 +178,15 @@ defineExpose({ reset })
           <ElButton link type="primary" @click="selectedFile = null">移除</ElButton>
         </div>
       </template>
+    </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-[var(--app-subtle)] px-4 py-3">
-        <p class="text-sm leading-6 text-[var(--app-muted)]">
-          提交后会生成合同摘要、重点风险和建议动作。若需要人工确认，页面会直接给出下一步入口。
-        </p>
-        <ElButton type="primary" :loading="props.loading" @click="handleSubmit">
-          提交审查
-        </ElButton>
-      </div>
+    <div class="flex items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-[var(--app-line)] bg-[var(--app-surface)] px-4 py-3">
+      <p class="text-sm text-[var(--app-muted)]">
+        提交后生成摘要、风险和建议动作。
+      </p>
+      <ElButton type="primary" :loading="props.loading" @click="handleSubmit">
+        提交审查
+      </ElButton>
     </div>
   </div>
 </template>

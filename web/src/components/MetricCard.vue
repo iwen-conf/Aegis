@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { ElCard } from 'element-plus'
-
 import AppIcon from './AppIcon.vue'
 
 const props = withDefaults(
@@ -14,48 +12,55 @@ const props = withDefaults(
       | 'warn-triangle'
       | 'finished'
       | 'reading'
-    tone?: 'warm' | 'forest' | 'ink' | 'danger'
+    tone?: 'primary' | 'success' | 'warning' | 'danger'
   }>(),
   {
-    tone: 'ink',
+    tone: 'primary',
   },
 )
 
-const toneClassMap: Record<NonNullable<typeof props.tone>, string> = {
-  warm: 'from-[rgba(161,95,45,0.16)] to-[rgba(255,255,255,0.82)] text-[var(--app-primary-strong)]',
-  forest: 'from-[rgba(41,107,75,0.16)] to-[rgba(255,255,255,0.82)] text-[var(--app-success)]',
-  ink: 'from-[rgba(24,32,36,0.1)] to-[rgba(255,255,255,0.82)] text-[var(--app-ink)]',
-  danger: 'from-[rgba(189,79,56,0.16)] to-[rgba(255,255,255,0.82)] text-[var(--app-danger)]',
+const toneIconBg: Record<NonNullable<typeof props.tone>, string> = {
+  primary: 'bg-[var(--app-primary-soft)] text-[var(--app-primary-strong)]',
+  success: 'bg-[var(--app-success-soft)] text-[var(--app-success)]',
+  warning: 'bg-[var(--app-warning-soft)] text-[var(--app-warning)]',
+  danger: 'bg-[var(--app-danger-soft)] text-[var(--app-danger)]',
+}
+
+const toneEyebrow: Record<NonNullable<typeof props.tone>, string> = {
+  primary: 'text-[var(--app-primary-strong)]',
+  success: 'text-[var(--app-success)]',
+  warning: 'text-[var(--app-warning)]',
+  danger: 'text-[var(--app-danger)]',
 }
 </script>
 
 <template>
-  <ElCard class="surface-card relative overflow-hidden !border-none" shadow="never">
-    <div
-      class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/90 to-transparent"
-    />
+  <div class="metric-card glass-card-glow">
     <div class="flex items-start justify-between gap-4">
-      <div class="space-y-2">
-        <p class="text-[11px] font-semibold uppercase tracking-[0.32em] text-[var(--app-muted)]">
+      <div class="space-y-3">
+        <p
+          class="metric-card-eyebrow"
+          :class="toneEyebrow[props.tone]"
+        >
           {{ eyebrow }}
         </p>
-        <h3 class="text-sm font-semibold text-[var(--app-muted-strong)]">
-          {{ title }}
-        </h3>
-        <p class="text-3xl font-semibold tracking-[-0.04em] text-[var(--app-ink)] md:text-4xl">
+        <p class="metric-card-value">
           {{ value }}
         </p>
-        <p class="max-w-[24ch] text-sm leading-6 text-[var(--app-muted)]">
-          {{ description }}
-        </p>
+        <h3 class="text-sm font-medium text-[var(--app-muted-strong)]">
+          {{ title }}
+        </h3>
       </div>
 
       <div
-        class="flex h-12 w-12 items-center justify-center rounded-[10px] bg-gradient-to-br"
-        :class="toneClassMap[props.tone]"
+        class="metric-card-icon"
+        :class="toneIconBg[props.tone]"
       >
-        <AppIcon :name="props.iconName" class="h-6 w-6" />
+        <AppIcon :name="props.iconName" class="h-5 w-5" />
       </div>
     </div>
-  </ElCard>
+    <p class="mt-3 text-xs leading-5 text-[var(--app-muted)]">
+      {{ description }}
+    </p>
+  </div>
 </template>

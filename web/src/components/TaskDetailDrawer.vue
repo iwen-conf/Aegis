@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ElAlert,
   ElButton,
-  ElCard,
   ElDescriptions,
   ElDescriptionsItem,
   ElDrawer,
@@ -221,469 +220,470 @@ async function handleCopyLink() {
     append-to-body
     class="app-drawer-shell"
   >
-    <div class="space-y-6">
-        <header class="rounded-[18px] bg-[var(--app-subtle)] p-5">
-          <div class="flex flex-wrap items-start justify-between gap-4">
-            <div class="space-y-3">
-              <div class="flex flex-wrap items-center gap-3">
-                <h2 class="text-2xl font-semibold tracking-[-0.04em] text-[var(--app-ink)]">
-                  {{ trimText(props.workspace.selectedTask.value?.contract_name, '合同详情') }}
-                </h2>
-                <StatusBadge :status="currentTaskProgress?.status" />
-              </div>
-              <div class="flex flex-wrap gap-2">
-                <ElTag effect="plain">
-                  {{ formatContractTypeLabel(props.workspace.selectedTask.value?.contract_type) }}
-                </ElTag>
-                <ElTag effect="plain">
-                  {{ formatStageLabel(currentTaskProgress?.current_stage) }}
-                </ElTag>
-                <ElTag effect="plain">
-                  版本 {{ currentVersionNumber }}
-                </ElTag>
-              </div>
+    <div class="space-y-5 animate-slide-up">
+      <!-- Header -->
+      <header class="rounded-[var(--radius-xl)] border border-[var(--app-line)] bg-[var(--app-surface)] p-5">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <h2 class="text-xl font-semibold tracking-[-0.03em] text-[var(--app-ink)]">
+                {{ trimText(props.workspace.selectedTask.value?.contract_name, '合同详情') }}
+              </h2>
+              <StatusBadge :status="currentTaskProgress?.status" />
             </div>
-
-            <div class="flex gap-2">
-              <ElButton
-                @click="
-                  props.workspace.selectedTask.value?.task_id &&
-                    props.workspace.openTaskDetail(props.workspace.selectedTask.value.task_id)
-                "
-              >
-                <AppIcon name="refresh" class="mr-1 h-4 w-4" />
-                刷新详情
-              </ElButton>
-              <ElButton @click="handleCopyLink">复制链接</ElButton>
-              <ElButton @click="closeDrawer">关闭</ElButton>
+            <div class="flex flex-wrap gap-2">
+              <ElTag effect="plain" size="small">
+                {{ formatContractTypeLabel(props.workspace.selectedTask.value?.contract_type) }}
+              </ElTag>
+              <ElTag effect="plain" size="small">
+                {{ formatStageLabel(currentTaskProgress?.current_stage) }}
+              </ElTag>
+              <ElTag effect="plain" size="small">
+                版本 {{ currentVersionNumber }}
+              </ElTag>
             </div>
           </div>
-        </header>
 
+          <div class="flex gap-2">
+            <ElButton
+              size="small"
+              @click="
+                props.workspace.selectedTask.value?.task_id &&
+                  props.workspace.openTaskDetail(props.workspace.selectedTask.value.task_id)
+              "
+            >
+              <AppIcon name="refresh" class="mr-1 h-3.5 w-3.5" />
+              刷新
+            </ElButton>
+            <ElButton size="small" @click="handleCopyLink">复制链接</ElButton>
+            <ElButton size="small" @click="closeDrawer">关闭</ElButton>
+          </div>
+        </div>
+      </header>
+
+
+      <!-- Loading skeleton -->
+      <div v-if="props.workspace.loading.detail" class="space-y-4">
+        <div class="rounded-[var(--radius-lg)] border border-[var(--app-line)] p-5">
+          <div class="skeleton-block h-6 w-[48%]" />
+          <div class="skeleton-block mt-4 h-4 w-[78%]" />
+          <div class="skeleton-block mt-2 h-4 w-[64%]" />
+        </div>
+      </div>
+
+      <!-- Detail content -->
+      <template v-else-if="props.workspace.selectedTask.value">
+        <!-- Overview descriptions -->
+        <ElDescriptions :column="2" border class="rounded-[var(--radius-lg)]">
+          <ElDescriptionsItem label="最近更新">
+            {{ formatDateTime(props.workspace.selectedTask.value.updated_at) }}
+          </ElDescriptionsItem>
+          <ElDescriptionsItem label="高优先级事项">
+            {{
+              props.workspace.selectedTask.value.report?.counts?.high ??
+                selectedRiskItems.filter((item) => item.risk_level === 'high').length
+            }}
+          </ElDescriptionsItem>
+          <ElDescriptionsItem label="人工确认">
+            {{ humanDecisionReady ? '需要处理' : '已完成或暂不需要' }}
+          </ElDescriptionsItem>
+          <ElDescriptionsItem label="当前下一步">
+            {{ nextActionLabel }}
+          </ElDescriptionsItem>
+        </ElDescriptions>
+
+        <!-- Existing alerts -->
         <ElAlert
-          v-if="props.workspace.detailError.value"
-          type="error"
-          :title="props.workspace.detailError.value"
+          v-if="props.workspace.selectedTask.value.last_error"
+          type="warning"
+          :title="props.workspace.selectedTask.value.last_error"
           :closable="false"
           show-icon
         />
 
-        <div v-if="props.workspace.loading.detail" class="space-y-4">
-          <div class="rounded-[16px] border border-[var(--app-line)] p-5">
-            <div class="skeleton-block h-6 w-[48%]" />
-            <div class="skeleton-block mt-4 h-4 w-[78%]" />
-            <div class="skeleton-block mt-2 h-4 w-[64%]" />
+        <ElAlert
+          v-if="props.workspace.selectedTask.value.human_decision"
+          type="success"
+          :title="`最新处理结论：${formatHumanActionLabel(props.workspace.selectedTask.value.human_decision.action)}`"
+          :description="trimText(props.workspace.selectedTask.value.human_decision.notes)"
+          :closable="false"
+          show-icon
+        />
+
+        <!-- Delivery & Versions -->
+        <section class="drawer-panel">
+          <div class="drawer-panel-header">
+            <h3 class="drawer-panel-title">交付与版本</h3>
+            <span class="drawer-panel-meta">当前版本 {{ currentVersionNumber }}</span>
           </div>
-        </div>
+          <p class="drawer-panel-copy">
+            {{ deliverySummary }}
+          </p>
 
-        <template v-else-if="props.workspace.selectedTask.value">
-          <ElDescriptions :column="2" border class="rounded-[14px] bg-white/55">
-            <ElDescriptionsItem label="最近更新">
-              {{ formatDateTime(props.workspace.selectedTask.value.updated_at) }}
-            </ElDescriptionsItem>
-            <ElDescriptionsItem label="高优先级事项">
-              {{
-                props.workspace.selectedTask.value.report?.counts?.high ??
-                  selectedRiskItems.filter((item) => item.risk_level === 'high').length
-              }}
-            </ElDescriptionsItem>
-            <ElDescriptionsItem label="人工确认">
-              {{ humanDecisionReady ? '需要处理' : '已完成或暂不需要' }}
-            </ElDescriptionsItem>
-            <ElDescriptionsItem label="当前下一步">
-              {{ nextActionLabel }}
-            </ElDescriptionsItem>
-          </ElDescriptions>
-
-          <ElAlert
-            v-if="props.workspace.selectedTask.value.last_error"
-            type="warning"
-            :title="props.workspace.selectedTask.value.last_error"
-            :closable="false"
-            show-icon
-          />
-
-          <ElAlert
-            v-if="props.workspace.selectedTask.value.human_decision"
-            type="success"
-            :title="`最新处理结论：${formatHumanActionLabel(props.workspace.selectedTask.value.human_decision.action)}`"
-            :description="trimText(props.workspace.selectedTask.value.human_decision.notes)"
-            :closable="false"
-            show-icon
-          />
-
-          <section class="drawer-panel">
-            <div class="drawer-panel-header">
-              <h3 class="drawer-panel-title">交付与版本</h3>
-              <span class="drawer-panel-meta">当前版本 {{ currentVersionNumber }}</span>
+          <div class="mt-4 grid gap-3 sm:grid-cols-3">
+            <div class="delivery-meta-card">
+              <p class="delivery-meta-label">结果状态</p>
+              <p class="delivery-meta-value">{{ downloadStatusLabel }}</p>
             </div>
-            <p class="drawer-panel-copy">
-              {{ deliverySummary }}
-            </p>
+            <div class="delivery-meta-card">
+              <p class="delivery-meta-label">结果更新时间</p>
+              <p class="delivery-meta-value">{{ reportGeneratedLabel }}</p>
+            </div>
+            <div class="delivery-meta-card">
+              <p class="delivery-meta-label">历史版本</p>
+              <p class="delivery-meta-value">{{ versionCount }}</p>
+            </div>
+          </div>
 
-            <div class="mt-4 grid gap-3 sm:grid-cols-3">
-              <div class="delivery-meta-card">
-                <p class="delivery-meta-label">结果状态</p>
-                <p class="delivery-meta-value">{{ downloadStatusLabel }}</p>
-              </div>
-              <div class="delivery-meta-card">
-                <p class="delivery-meta-label">结果更新时间</p>
-                <p class="delivery-meta-value">{{ reportGeneratedLabel }}</p>
-              </div>
-              <div class="delivery-meta-card">
-                <p class="delivery-meta-label">历史版本</p>
-                <p class="delivery-meta-value">{{ versionCount }}</p>
-              </div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <ElButton
+              size="small"
+              :disabled="!props.workspace.reportReady.value"
+              :loading="props.workspace.loading.exportJson"
+              @click="props.workspace.downloadSelectedReport('json')"
+            >
+              {{ structuredDownloadLabel }}
+            </ElButton>
+            <ElButton
+              size="small"
+              :disabled="!props.workspace.reportReady.value"
+              :loading="props.workspace.loading.exportMarkdown"
+              @click="props.workspace.downloadSelectedReport('markdown')"
+            >
+              {{ readableDownloadLabel }}
+            </ElButton>
+            <ElButton
+              type="primary"
+              size="small"
+              :disabled="!props.workspace.canStartNewVersion.value"
+              :loading="props.workspace.loading.rerun"
+              @click="props.workspace.startNewVersion"
+            >
+              生成新版本
+            </ElButton>
+          </div>
+
+          <p class="mt-3 text-xs leading-5 text-[var(--app-muted)]">
+            {{ nextVersionHint }}
+          </p>
+
+          <!-- Version history -->
+          <div class="mt-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h4 class="text-sm font-semibold text-[var(--app-ink)]">版本记录</h4>
+              <span class="drawer-panel-meta">
+                {{ versionCount }} 个版本
+              </span>
             </div>
 
-            <div class="mt-4 flex flex-wrap gap-2">
-              <ElButton
-                :disabled="!props.workspace.reportReady.value"
-                :loading="props.workspace.loading.exportJson"
-                @click="props.workspace.downloadSelectedReport('json')"
+
+            <div v-if="props.workspace.loading.versions" class="mt-3 space-y-3">
+              <div
+                v-for="row in 2"
+                :key="row"
+                class="rounded-[var(--radius-lg)] border border-[var(--app-line)] p-4"
               >
-                {{ structuredDownloadLabel }}
-              </ElButton>
-              <ElButton
-                :disabled="!props.workspace.reportReady.value"
-                :loading="props.workspace.loading.exportMarkdown"
-                @click="props.workspace.downloadSelectedReport('markdown')"
-              >
-                {{ readableDownloadLabel }}
-              </ElButton>
-              <ElButton
-                type="primary"
-                :disabled="!props.workspace.canStartNewVersion.value"
-                :loading="props.workspace.loading.rerun"
-                @click="props.workspace.startNewVersion"
-              >
-                生成新版本
-              </ElButton>
+                <div class="skeleton-block h-4 w-[24%]" />
+                <div class="skeleton-block mt-3 h-5 w-[52%]" />
+                <div class="skeleton-block mt-3 h-4 w-[86%]" />
+              </div>
             </div>
 
-            <p class="mt-3 text-sm leading-6 text-[var(--app-muted)]">
-              {{ nextVersionHint }}
-            </p>
+            <div
+              v-else-if="props.workspace.taskVersions.value.length === 0"
+              class="mt-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--app-line)] py-8"
+            >
+              <ElEmpty description="当前还没有可展示的版本记录。" :image-size="80" />
+            </div>
 
-            <div class="mt-5">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <h4 class="text-sm font-semibold text-[var(--app-ink)]">版本记录</h4>
-                <span class="text-xs uppercase tracking-[0.2em] text-[var(--app-muted)]">
-                  {{ versionCount }} 个版本
+            <div v-else class="mt-3 space-y-3">
+              <button
+                v-for="item in props.workspace.taskVersions.value"
+                :key="item.task_id"
+                type="button"
+                class="version-item"
+                :class="{
+                  'version-item-active': item.task_id === props.workspace.selectedTask.value?.task_id,
+                }"
+                @click="handleOpenTask(item.task_id)"
+              >
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div class="space-y-2">
+                    <div class="flex flex-wrap gap-2">
+                      <ElTag effect="plain" size="small">
+                        版本 {{ item.revision ?? item.version ?? 1 }}
+                      </ElTag>
+                      <ElTag
+                        v-if="item.task_id === props.workspace.selectedTask.value?.task_id"
+                        type="warning"
+                        effect="light"
+                        size="small"
+                      >
+                        当前查看
+                      </ElTag>
+                    </div>
+                    <h4 class="version-item-title">
+                      {{ trimText(item.contract_name, '未命名合同') }}
+                    </h4>
+                  </div>
+                  <StatusBadge :status="item.status" />
+                </div>
+
+                <p class="version-item-copy">
+                  {{ trimText(item.report_summary, '可在详情中查看这一版的完整结论和重点事项。') }}
+                </p>
+
+                <div class="mt-2 flex flex-wrap gap-3 text-xs text-[var(--app-muted)]">
+                  <span>
+                    {{ formatStageLabel(item.runtime?.current_stage ?? item.current_stage) }}
+                  </span>
+                  <span>
+                    最近更新
+                    {{ formatDateTime(item.updated_at ?? item.runtime?.updated_at_unix) }}
+                  </span>
+                </div>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tabs Section -->
+        <section class="drawer-panel">
+          <ElTabs v-model="detailTab" class="mt-1">
+            <ElTabPane
+              v-for="item in tabItems"
+              :key="item.value"
+              :label="item.label"
+              :name="item.value"
+            />
+          </ElTabs>
+
+          <!-- Summary Tab -->
+          <div v-if="detailTab === 'summary'" class="mt-4 space-y-4">
+            <section class="drawer-panel">
+              <div class="drawer-panel-header">
+                <h3 class="drawer-panel-title">结论摘要</h3>
+                <span class="drawer-panel-meta">
+                  {{ formatFullDateTime(props.workspace.selectedTask.value.report?.generated_at) }}
                 </span>
               </div>
+              <p class="drawer-panel-copy">
+                {{
+                  trimText(
+                    props.workspace.selectedTask.value.report?.summary,
+                    '系统正在整理这份合同的结论，请稍后刷新查看。',
+                  )
+                }}
+              </p>
+            </section>
 
-              <ElAlert
-                v-if="props.workspace.versionsError.value"
-                class="mt-3"
-                type="warning"
-                :title="props.workspace.versionsError.value"
-                :closable="false"
-                show-icon
-              />
+            <section class="drawer-panel">
+              <div class="drawer-panel-header">
+                <h3 class="drawer-panel-title">建议下一步</h3>
+              </div>
+              <p class="drawer-panel-copy">
+                {{
+                  trimText(
+                    props.workspace.selectedTask.value.report?.recommended_next_step,
+                    humanDecisionReady
+                      ? '请先确认处理结论，系统会据此更新最终状态。'
+                      : '当前没有额外动作，建议保留结论用于后续沟通。',
+                  )
+                }}
+              </p>
+            </section>
 
-              <div v-else-if="props.workspace.loading.versions" class="mt-3 space-y-3">
-                <div
-                  v-for="row in 2"
-                  :key="row"
-                  class="rounded-[14px] border border-[var(--app-line)] p-4"
-                >
-                  <div class="skeleton-block h-4 w-[24%]" />
-                  <div class="skeleton-block mt-3 h-5 w-[52%]" />
-                  <div class="skeleton-block mt-3 h-4 w-[86%]" />
-                </div>
+            <section class="drawer-panel">
+              <div class="drawer-panel-header">
+                <h3 class="drawer-panel-title">角色结论</h3>
               </div>
 
               <div
-                v-else-if="props.workspace.taskVersions.value.length === 0"
-                class="mt-3 rounded-[14px] border border-dashed border-[var(--app-line)] py-8"
+                v-if="selectedSummaries.length === 0"
+                class="mt-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--app-line)] py-8"
               >
-                <ElEmpty description="当前还没有可展示的版本记录。" :image-size="96" />
+                <ElEmpty description="这份合同暂时没有可展示的角色结论。" :image-size="80" />
               </div>
 
               <div v-else class="mt-3 space-y-3">
-                <button
-                  v-for="item in props.workspace.taskVersions.value"
-                  :key="item.task_id"
-                  type="button"
-                  class="version-item"
-                  :class="{
-                    'version-item-active': item.task_id === props.workspace.selectedTask.value?.task_id,
-                  }"
-                  @click="handleOpenTask(item.task_id)"
-                >
-                  <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div class="space-y-2">
-                      <div class="flex flex-wrap gap-2">
-                        <ElTag effect="plain">
-                          版本 {{ item.revision ?? item.version ?? 1 }}
-                        </ElTag>
-                        <ElTag
-                          v-if="item.task_id === props.workspace.selectedTask.value?.task_id"
-                          type="warning"
-                          effect="light"
-                        >
-                          当前查看
-                        </ElTag>
-                      </div>
-                      <h4 class="version-item-title">
-                        {{ trimText(item.contract_name, '未命名合同') }}
-                      </h4>
-                    </div>
-                    <StatusBadge :status="item.status" />
-                  </div>
-
-                  <p class="version-item-copy">
-                    {{ trimText(item.report_summary, '可在详情中查看这一版的完整结论和重点事项。') }}
-                  </p>
-
-                  <div class="mt-3 flex flex-wrap gap-3 text-xs text-[var(--app-muted)]">
-                    <span>
-                      {{ formatStageLabel(item.runtime?.current_stage ?? item.current_stage) }}
-                    </span>
-                    <span>
-                      最近更新
-                      {{ formatDateTime(item.updated_at ?? item.runtime?.updated_at_unix) }}
-                    </span>
-                  </div>
-                </button>
-              </div>
-            </div>
-          </section>
-
-          <section class="drawer-panel">
-            <ElTabs v-model="detailTab" class="mt-1">
-              <ElTabPane
-                v-for="item in tabItems"
-                :key="item.value"
-                :label="item.label"
-                :name="item.value"
-              />
-            </ElTabs>
-
-            <div v-if="detailTab === 'summary'" class="mt-2 space-y-5">
-              <section class="drawer-panel">
-                <div class="drawer-panel-header">
-                  <h3 class="drawer-panel-title">结论摘要</h3>
-                  <span class="drawer-panel-meta">
-                    {{ formatFullDateTime(props.workspace.selectedTask.value.report?.generated_at) }}
-                  </span>
-                </div>
-                <p class="drawer-panel-copy">
-                  {{
-                    trimText(
-                      props.workspace.selectedTask.value.report?.summary,
-                      '系统正在整理这份合同的结论，请稍后刷新查看。',
-                    )
-                  }}
-                </p>
-              </section>
-
-              <section class="drawer-panel">
-                <div class="drawer-panel-header">
-                  <h3 class="drawer-panel-title">建议下一步</h3>
-                </div>
-                <p class="drawer-panel-copy">
-                  {{
-                    trimText(
-                      props.workspace.selectedTask.value.report?.recommended_next_step,
-                      humanDecisionReady
-                        ? '请先确认处理结论，系统会据此更新最终状态。'
-                        : '当前没有额外动作，建议保留结论用于后续沟通。',
-                    )
-                  }}
-                </p>
-              </section>
-
-              <section class="drawer-panel">
-                <div class="drawer-panel-header">
-                  <h3 class="drawer-panel-title">角色结论</h3>
-                </div>
-
                 <div
-                  v-if="selectedSummaries.length === 0"
-                  class="rounded-[14px] border border-dashed border-[var(--app-line)] py-8"
+                  v-for="finding in selectedSummaries"
+                  :key="`${finding.agent}-${finding.summary}`"
+                  class="summary-card"
                 >
-                  <ElEmpty description="这份合同暂时没有可展示的角色结论。" :image-size="96" />
-                </div>
-
-                <div v-else class="space-y-3">
-                  <ElCard
-                    v-for="finding in selectedSummaries"
-                    :key="`${finding.agent}-${finding.summary}`"
-                    class="summary-card !border-none"
-                    shadow="never"
-                  >
-                    <div class="flex items-center justify-between gap-3">
-                      <h4 class="text-sm font-semibold text-[var(--app-ink)]">
-                        {{ formatAgentLabel(finding.agent) }}
-                      </h4>
-                      <ElTag effect="plain">
-                        {{ finding.risk_items?.length ?? 0 }} 条提示
-                      </ElTag>
-                    </div>
-                    <p class="mt-3 text-sm leading-7 text-[var(--app-muted-strong)]">
-                      {{ trimText(finding.summary) }}
-                    </p>
-                  </ElCard>
-                </div>
-              </section>
-            </div>
-
-            <div v-else-if="detailTab === 'risks'" class="mt-5">
-              <div
-                v-if="selectedRiskItems.length === 0"
-                class="rounded-[16px] border border-dashed border-[var(--app-line)] py-10"
-              >
-                <ElEmpty description="这份合同暂时没有需要重点处理的事项。" :image-size="96" />
-              </div>
-
-              <div v-else class="space-y-3">
-                <ElCard
-                  v-for="item in selectedRiskItems"
-                  :key="item.id ?? `${item.title}-${item.clause_ref}`"
-                  class="risk-card !border-none"
-                  shadow="never"
-                >
-                  <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div class="space-y-2">
-                      <div class="flex flex-wrap gap-2">
-                        <ElTag
-                          :type="
-                            item.risk_level === 'high'
-                              ? 'danger'
-                              : item.risk_level === 'medium'
-                                ? 'warning'
-                                : 'info'
-                          "
-                          effect="light"
-                        >
-                          {{ formatRiskLevelLabel(item.risk_level) }}
-                        </ElTag>
-                        <ElTag effect="plain">
-                          {{ formatAgentLabel(item.source_agent) }}
-                        </ElTag>
-                        <ElTag v-if="item.clause_ref" effect="plain">
-                          {{ item.clause_ref }}
-                        </ElTag>
-                      </div>
-                      <h3 class="text-base font-semibold tracking-[-0.02em] text-[var(--app-ink)]">
-                        {{ trimText(item.title, '待处理事项') }}
-                      </h3>
-                    </div>
-                  </div>
-                  <p class="mt-3 text-sm leading-7 text-[var(--app-muted-strong)]">
-                    {{ trimText(item.description) }}
-                  </p>
-                  <div class="mt-4 rounded-[12px] bg-[var(--app-subtle)] px-4 py-3">
-                    <p class="text-xs uppercase tracking-[0.22em] text-[var(--app-muted)]">
-                      建议动作
-                    </p>
-                    <p class="mt-2 text-sm leading-7 text-[var(--app-ink)]">
-                      {{ trimText(item.recommendation) }}
-                    </p>
-                  </div>
-                  <div v-if="item.evidence_refs?.length" class="mt-4 flex flex-wrap gap-2">
-                    <ElTag
-                      v-for="evidenceRef in item.evidence_refs"
-                      :key="evidenceRef"
-                      effect="plain"
-                    >
-                      {{ evidenceRef }}
+                  <div class="flex items-center justify-between gap-3">
+                    <h4 class="text-sm font-semibold text-[var(--app-ink)]">
+                      {{ formatAgentLabel(finding.agent) }}
+                    </h4>
+                    <ElTag effect="plain" size="small">
+                      {{ finding.risk_items?.length ?? 0 }} 条提示
                     </ElTag>
                   </div>
-                </ElCard>
+                  <p class="mt-2 text-sm leading-7 text-[var(--app-muted-strong)]">
+                    {{ trimText(finding.summary) }}
+                  </p>
+                </div>
               </div>
+            </section>
+          </div>
+
+          <!-- Risks Tab -->
+          <div v-else-if="detailTab === 'risks'" class="mt-4">
+            <div
+              v-if="selectedRiskItems.length === 0"
+              class="rounded-[var(--radius-xl)] border border-dashed border-[var(--app-line)] py-10"
+            >
+              <ElEmpty description="这份合同暂时没有需要重点处理的事项。" :image-size="80" />
             </div>
 
-            <div v-else class="mt-5">
+            <div v-else class="space-y-3">
               <div
-                v-if="selectedTimeline.length === 0"
-                class="rounded-[16px] border border-dashed border-[var(--app-line)] py-10"
+                v-for="item in selectedRiskItems"
+                :key="item.id ?? `${item.title}-${item.clause_ref}`"
+                class="risk-card"
               >
-                <ElEmpty description="这份合同暂时没有可展示的处理历程。" :image-size="96" />
-              </div>
-
-              <ElTimeline v-else class="app-timeline">
-                <ElTimelineItem
-                  v-for="event in selectedTimeline"
-                  :key="`${event.created_at}-${event.message}`"
-                  :timestamp="formatFullDateTime(event.created_at)"
-                  placement="top"
-                  class="app-timeline-item"
-                >
-                  <ElCard class="timeline-card !border-none" shadow="never">
-                    <p class="text-sm font-semibold text-[var(--app-ink)]">
-                      {{ trimText(event.message, '已记录一条处理动作。') }}
-                    </p>
-                    <div class="mt-2 flex flex-wrap gap-2">
-                      <ElTag effect="plain">
-                        {{ trimText(event.type, '状态更新') }}
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div class="space-y-2">
+                    <div class="flex flex-wrap gap-2">
+                      <ElTag
+                        :type="
+                          item.risk_level === 'high'
+                            ? 'danger'
+                            : item.risk_level === 'medium'
+                              ? 'warning'
+                              : 'info'
+                        "
+                        effect="light"
+                        size="small"
+                      >
+                        {{ formatRiskLevelLabel(item.risk_level) }}
                       </ElTag>
-                      <ElTag effect="plain">
-                        {{ formatStageLabel(event.stage) }}
+                      <ElTag effect="plain" size="small">
+                        {{ formatAgentLabel(item.source_agent) }}
+                      </ElTag>
+                      <ElTag v-if="item.clause_ref" effect="plain" size="small">
+                        {{ item.clause_ref }}
                       </ElTag>
                     </div>
-                  </ElCard>
-                </ElTimelineItem>
-              </ElTimeline>
+                    <h3 class="text-sm font-semibold tracking-[-0.02em] text-[var(--app-ink)]">
+                      {{ trimText(item.title, '待处理事项') }}
+                    </h3>
+                  </div>
+                </div>
+                <p class="mt-3 text-sm leading-7 text-[var(--app-muted-strong)]">
+                  {{ trimText(item.description) }}
+                </p>
+                <div class="mt-3 rounded-[var(--radius-md)] bg-[var(--app-surface)] border border-[var(--app-line)] px-4 py-3">
+                  <p class="text-xs font-medium uppercase tracking-[0.2em] text-[var(--app-muted)]" style="font-family: 'Inter', sans-serif;">
+                    建议动作
+                  </p>
+                  <p class="mt-2 text-sm leading-7 text-[var(--app-ink)]">
+                    {{ trimText(item.recommendation) }}
+                  </p>
+                </div>
+                <div v-if="item.evidence_refs?.length" class="mt-3 flex flex-wrap gap-2">
+                  <ElTag
+                    v-for="evidenceRef in item.evidence_refs"
+                    :key="evidenceRef"
+                    effect="plain"
+                    size="small"
+                  >
+                    {{ evidenceRef }}
+                  </ElTag>
+                </div>
+              </div>
             </div>
-          </section>
+          </div>
 
-          <section v-if="humanDecisionReady" class="surface-card p-5">
-            <div class="mb-5 space-y-2">
-              <h3 class="text-xl font-semibold tracking-[-0.03em] text-[var(--app-ink)]">
-                提交人工处理结论
-              </h3>
-              <p class="text-sm leading-6 text-[var(--app-muted)]">
-                请给出清晰处理结论，系统会据此更新合同状态并保留本次说明。
-              </p>
+          <!-- Timeline Tab -->
+          <div v-else class="mt-4">
+            <div
+              v-if="selectedTimeline.length === 0"
+              class="rounded-[var(--radius-xl)] border border-dashed border-[var(--app-line)] py-10"
+            >
+              <ElEmpty description="这份合同暂时没有可展示的处理历程。" :image-size="80" />
             </div>
 
-            <div class="grid gap-4 md:grid-cols-2">
-              <label class="space-y-2">
-                <span class="field-label">处理人</span>
-                <ElInput
-                  v-model="props.workspace.humanReviewForm.reviewer"
-                  placeholder="例如：法务负责人"
-                />
-              </label>
+            <ElTimeline v-else>
+              <ElTimelineItem
+                v-for="event in selectedTimeline"
+                :key="`${event.created_at}-${event.message}`"
+                :timestamp="formatFullDateTime(event.created_at)"
+                placement="top"
+              >
+                <div class="timeline-card">
+                  <p class="text-sm font-semibold text-[var(--app-ink)]">
+                    {{ trimText(event.message, '已记录一条处理动作。') }}
+                  </p>
+                  <div class="mt-2 flex flex-wrap gap-2">
+                    <ElTag effect="plain" size="small">
+                      {{ trimText(event.type, '状态更新') }}
+                    </ElTag>
+                    <ElTag effect="plain" size="small">
+                      {{ formatStageLabel(event.stage) }}
+                    </ElTag>
+                  </div>
+                </div>
+              </ElTimelineItem>
+            </ElTimeline>
+          </div>
+        </section>
 
-              <label class="space-y-2">
-                <span class="field-label">处理结论</span>
-                <ElSelect v-model="props.workspace.humanReviewForm.action">
-                  <ElOption
-                    v-for="option in humanActionOptions"
-                    :key="option.value"
-                    :label="option.label"
-                    :value="option.value"
-                  />
-                </ElSelect>
-              </label>
-            </div>
+        <!-- Human Decision Form -->
+        <section v-if="humanDecisionReady" class="glass-card glass-card-glow p-5">
+          <div class="mb-5 space-y-2">
+            <h3 class="text-lg font-semibold tracking-[-0.03em] text-[var(--app-ink)]">
+              提交人工处理结论
+            </h3>
+            <p class="text-sm text-[var(--app-muted)]">
+              请给出清晰处理结论，系统会据此更新合同状态并保留本次说明。
+            </p>
+          </div>
 
-            <label class="mt-4 block space-y-2">
-              <span class="field-label">处理说明</span>
+          <div class="grid gap-4 md:grid-cols-2">
+            <label class="space-y-2">
+              <span class="field-label">处理人</span>
               <ElInput
-                v-model="props.workspace.humanReviewForm.notes"
-                type="textarea"
-                :rows="5"
-                resize="vertical"
-                placeholder="请说明需要调整的重点，便于后续跟进。"
+                v-model="props.workspace.humanReviewForm.reviewer"
+                placeholder="例如：法务负责人"
               />
             </label>
 
-            <div class="mt-5 flex justify-end">
-              <ElButton
-                type="primary"
-                :loading="props.workspace.loading.human"
-                @click="props.workspace.submitDecision"
-              >
-                提交处理结论
-              </ElButton>
-            </div>
-          </section>
-        </template>
+            <label class="space-y-2">
+              <span class="field-label">处理结论</span>
+              <ElSelect v-model="props.workspace.humanReviewForm.action" class="w-full">
+                <ElOption
+                  v-for="option in humanActionOptions"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </ElSelect>
+            </label>
+          </div>
+
+          <label class="mt-4 block space-y-2">
+            <span class="field-label">处理说明</span>
+            <ElInput
+              v-model="props.workspace.humanReviewForm.notes"
+              type="textarea"
+              :rows="4"
+              resize="vertical"
+              placeholder="请说明需要调整的重点，便于后续跟进。"
+            />
+          </label>
+
+          <div class="mt-5 flex justify-end">
+            <ElButton
+              type="primary"
+              :loading="props.workspace.loading.human"
+              @click="props.workspace.submitDecision"
+            >
+              提交处理结论
+            </ElButton>
+          </div>
+        </section>
+      </template>
     </div>
   </ElDrawer>
 </template>

@@ -9,6 +9,8 @@ import {
 } from '@/lib/format'
 import type { ReviewTaskSummary } from '@/types/aegis'
 
+import StatusBadge from './StatusBadge.vue'
+
 const props = withDefaults(
   defineProps<{
     items: ReviewTaskSummary[]
@@ -26,37 +28,11 @@ const props = withDefaults(
     onResumeTask: undefined,
   },
 )
-
-function statusTagType(status?: ReviewTaskSummary['status']) {
-  switch (status) {
-    case 'completed':
-      return 'success'
-    case 'awaiting_human_review':
-      return 'warning'
-    case 'failed':
-      return 'danger'
-    default:
-      return 'info'
-  }
-}
-
-function statusTagLabel(status?: ReviewTaskSummary['status']) {
-  switch (status) {
-    case 'completed':
-      return '已完成'
-    case 'awaiting_human_review':
-      return '等待人工确认'
-    case 'failed':
-      return '处理未完成'
-    default:
-      return '审查中'
-  }
-}
 </script>
 
 <template>
   <div v-if="props.loading" class="space-y-3">
-    <div v-for="row in 4" :key="row" class="rounded-[14px] border border-[var(--app-line)] p-4">
+    <div v-for="row in 4" :key="row" class="rounded-[var(--radius-lg)] border border-[var(--app-line)] p-4">
       <div class="skeleton-block h-5 w-[48%]" />
       <div class="mt-3 flex gap-3">
         <div class="skeleton-block h-4 w-[22%]" />
@@ -66,22 +42,23 @@ function statusTagLabel(status?: ReviewTaskSummary['status']) {
     </div>
   </div>
 
-  <div v-else-if="props.items.length === 0" class="rounded-[16px] border border-dashed border-[var(--app-line)] py-10">
+  <div v-else-if="props.items.length === 0" class="rounded-[var(--radius-xl)] border border-dashed border-[var(--app-line)] py-10">
     <ElEmpty :description="props.emptyDescription" :image-size="96" />
   </div>
 
   <ElTable
     v-else
     :data="props.items"
-    border
-    class="overflow-hidden rounded-[16px]"
+    class="overflow-hidden rounded-[var(--radius-lg)]"
+    :border="false"
     table-layout="auto"
+    row-class-name="dark-table-row"
   >
-    <ElTableColumn label="合同" min-width="220">
+    <ElTableColumn label="合同" min-width="200">
       <template #default="{ row }">
         <a
           :href="`?task=${row.task_id}`"
-          class="group flex w-full flex-col items-start gap-1 text-left"
+          class="group flex w-full flex-col items-start gap-1.5 text-left"
           @click.prevent="props.onOpenTask?.(row.task_id)"
         >
           <span
@@ -96,12 +73,10 @@ function statusTagLabel(status?: ReviewTaskSummary['status']) {
       </template>
     </ElTableColumn>
 
-    <ElTableColumn label="状态" min-width="180">
+    <ElTableColumn label="状态" min-width="160">
       <template #default="{ row }">
         <div class="space-y-2">
-          <ElTag :type="statusTagType(row.status)" :effect="row.status === 'pending' ? 'plain' : 'light'">
-            {{ statusTagLabel(row.status) }}
-          </ElTag>
+          <StatusBadge :status="row.status" />
           <p class="text-xs text-[var(--app-muted)]">
             {{ formatStageLabel(row.runtime?.current_stage ?? row.current_stage) }}
           </p>
@@ -112,17 +87,17 @@ function statusTagLabel(status?: ReviewTaskSummary['status']) {
       </template>
     </ElTableColumn>
 
-    <ElTableColumn label="重点程度" min-width="180">
+    <ElTableColumn label="重点程度" min-width="160">
       <template #default="{ row }">
-        <div class="flex flex-wrap gap-2 text-xs">
-          <ElTag type="danger" effect="light">优先 {{ row.high_risk_count ?? 0 }}</ElTag>
-          <ElTag type="warning" effect="light">关注 {{ row.medium_risk_count ?? 0 }}</ElTag>
-          <ElTag effect="plain">提示 {{ row.low_risk_count ?? 0 }}</ElTag>
+        <div class="flex flex-wrap gap-1.5 text-xs">
+          <ElTag type="danger" effect="light" size="small">优先 {{ row.high_risk_count ?? 0 }}</ElTag>
+          <ElTag type="warning" effect="light" size="small">关注 {{ row.medium_risk_count ?? 0 }}</ElTag>
+          <ElTag effect="plain" size="small">提示 {{ row.low_risk_count ?? 0 }}</ElTag>
         </div>
       </template>
     </ElTableColumn>
 
-    <ElTableColumn label="最近更新" min-width="140">
+    <ElTableColumn label="最近更新" min-width="120">
       <template #default="{ row }">
         <span class="text-sm text-[var(--app-muted-strong)]">
           {{ formatDateTime(row.updated_at ?? row.runtime?.updated_at_unix) }}
@@ -130,15 +105,16 @@ function statusTagLabel(status?: ReviewTaskSummary['status']) {
       </template>
     </ElTableColumn>
 
-    <ElTableColumn label="操作" min-width="180" align="right">
+    <ElTableColumn label="操作" min-width="160" align="right">
       <template #default="{ row }">
         <div class="flex flex-wrap justify-end gap-2">
-          <ElButton link type="primary" @click.stop="props.onOpenTask?.(row.task_id)">
+          <ElButton link type="primary" size="small" @click.stop="props.onOpenTask?.(row.task_id)">
             查看详情
           </ElButton>
           <ElButton
             v-if="props.showResumeAction && row.status === 'awaiting_human_review'"
             type="warning"
+            size="small"
             @click.stop="props.onResumeTask?.(row.task_id)"
           >
             继续处理

@@ -1,11 +1,11 @@
-import { ElNotification } from 'element-plus'
+import { ElMessage, ElNotification } from 'element-plus'
 
 export function notifySuccess(message: string) {
-  ElNotification({
+  ElMessage({
     type: 'success',
-    title: '已完成',
     message,
-    duration: 3200,
+    duration: 3000,
+    showClose: true,
   })
 }
 
@@ -14,15 +14,15 @@ export function notifyError(message: string) {
     type: 'error',
     title: '请处理',
     message,
-    duration: 4200,
+    duration: 4500,
   })
 }
 
 export function notifyWarning(message: string) {
-  ElNotification({
+  ElMessage({
     type: 'warning',
-    title: '请留意',
     message,
-    duration: 3600,
+    duration: 3200,
+    showClose: true,
   })
 }
