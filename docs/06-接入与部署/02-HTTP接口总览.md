@@ -207,11 +207,38 @@ JSON 字段：
 - `application/json`
 - `multipart/form-data` 上传 JSON 文件
 
+### `GET /v1/admin/settings/llm`
+
+说明：读取当前服务端生效的模型设置  
+返回特点：
+
+- `provider` 表示当前是 `rulebased` 还是 `openai_compatible`
+- `api_key_configured` 只表示是否已保存访问密钥，不会回传密钥明文
+
+### `PUT /v1/admin/settings/llm`
+
+说明：保存模型设置并立即生效  
+常见字段：
+
+- `provider`
+- `base_url`
+- `api_key`
+- `model`
+- `keep_existing_api_key`
+- `clear_api_key`
+
+### `POST /v1/admin/settings/llm/models`
+
+说明：按当前输入的模型服务地址和访问密钥读取可用模型列表  
+适用场景：
+
+- 工作台设置页点击“读取模型”
+- 对接新的 OpenAI 兼容服务时先确认可用模型名
+
 ## 示例集合
 
 可直接参考：
 
 - [快速开始](./00-快速开始.md)
-- `GET /openapi.yaml`
-- `GET /openapi/openapi.yaml`
+- [提交前检查清单](./09-提交前检查清单.md)
 - [`examples/http/README.md`](../../examples/http/README.md)

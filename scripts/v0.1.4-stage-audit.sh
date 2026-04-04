@@ -4,6 +4,38 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
+mode="${1:-summary}"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  ./scripts/v0.1.4-stage-audit.sh
+  ./scripts/v0.1.4-stage-audit.sh --summary
+  ./scripts/v0.1.4-stage-audit.sh --commands
+  ./scripts/v0.1.4-stage-audit.sh --sequence
+EOF
+}
+
+case "${mode}" in
+  summary|--summary|"")
+    mode="summary"
+    ;;
+  --commands)
+    mode="commands"
+    ;;
+  --sequence)
+    mode="sequence"
+    ;;
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac
+
 raw_status_file="$(mktemp)"
 combined_status_file="$(mktemp)"
 grouped_status_file="$(mktemp)"
@@ -72,8 +104,23 @@ group_of() {
     internal/workflow/branch/*|internal/workflow/mapping/*)
       echo "2-workflow-boundaries"
       ;;
-    openapi/openapi.yaml|internal/transport/http/openapi.yaml|internal/transport/http/openapi_sync_test.go)
-      echo "3-openapi-and-http-contract"
+    .gitea/workflows/ci.yml|\
+    .gitignore|\
+    internal/app/llm_settings_test.go|\
+    internal/transport/http/llm_settings_test.go|\
+    web/e2e/*|\
+    web/playwright.config.ts|\
+    web/package.json|\
+    web/package-lock.json|\
+    web/README.md|\
+    web/src/App.vue|\
+    web/src/composables/useAegisWorkspace.ts|\
+    web/src/components/ReviewComposer.vue|\
+    web/src/lib/api.ts|\
+    web/src/main.ts|\
+    web/src/types/aegis.ts|\
+    web/vite.config.ts)
+      echo "3-http-contract-and-verification"
       ;;
     Makefile|\
     docs/06-接入与部署/00-快速开始.md|\
@@ -130,10 +177,136 @@ print_group() {
   fi
 }
 
-print_group "1-runtime-and-manual-review-core" "Commit 1: runtime and manual-review core"
-print_group "2-workflow-boundaries" "Commit 2: workflow boundaries"
-print_group "3-openapi-and-http-contract" "Commit 3: OpenAPI and HTTP contract"
-print_group "4-integration-docs-and-examples" "Commit 4: integration docs and examples"
-print_group "5-release-materials" "Commit 5: release materials"
-print_group "supplemental-local-task-log" "Supplemental: local task log (decide manually)"
-print_group "unmatched" "Unmatched: review manually before staging"
+if [[ "${mode}" == "summary" || "${mode}" == "commands" ]]; then
+  print_group "1-runtime-and-manual-review-core" "Commit 1: runtime and manual-review core"
+  print_group "2-workflow-boundaries" "Commit 2: workflow boundaries"
+  print_group "3-http-contract-and-verification" "Commit 3: HTTP contract and verification"
+  print_group "4-integration-docs-and-examples" "Commit 4: integration docs and examples"
+  print_group "5-release-materials" "Commit 5: release materials"
+  print_group "supplemental-local-task-log" "Supplemental: local task log (decide manually)"
+  print_group "unmatched" "Unmatched: review manually before staging"
+fi
+
+print_add_commands() {
+  local group="$1"
+  local title="$2"
+  local files=()
+
+  while IFS= read -r file; do
+    [[ -n "${file}" ]] && files+=("${file}")
+  done < <(awk -F '\t' -v group="$group" '$1 == group { print $3 }' "${grouped_status_file}")
+
+  if [[ "${#files[@]}" -eq 0 ]]; then
+    return
+  fi
+
+  echo "${title}"
+  echo "git add \\"
+  for index in "${!files[@]}"; do
+    if (( index == ${#files[@]} - 1 )); then
+      printf '  %s\n' "${files[index]}"
+    else
+      printf '  %s \\\n' "${files[index]}"
+    fi
+  done
+  echo
+}
+
+commit_message_for() {
+  case "$1" in
+    1-runtime-and-manual-review-core)
+      echo 'feat: unify runtime state and harden human review recovery'
+      ;;
+    2-workflow-boundaries)
+      echo 'refactor: extract workflow branch and payload mapping helpers'
+      ;;
+    3-http-contract-and-verification)
+      echo 'test: add browser smoke coverage and unify verification entrypoints'
+      ;;
+    4-integration-docs-and-examples)
+      echo 'docs: add runtime and human-review integration examples'
+      ;;
+    5-release-materials)
+      echo 'docs: add v0.1.4 release and demo handoff materials'
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+print_commit_sequence() {
+  local group="$1"
+  local title="$2"
+  local message
+
+  message="$(commit_message_for "$group" 2>/dev/null || true)"
+  if [[ -z "${message}" ]]; then
+    return
+  fi
+
+  local files=()
+  while IFS= read -r file; do
+    [[ -n "${file}" ]] && files+=("${file}")
+  done < <(awk -F '\t' -v group="$group" '$1 == group { print $3 }' "${grouped_status_file}")
+
+  if [[ "${#files[@]}" -eq 0 ]]; then
+    return
+  fi
+
+  echo "${title}"
+  echo "git add \\"
+  for index in "${!files[@]}"; do
+    if (( index == ${#files[@]} - 1 )); then
+      printf '  %s\n' "${files[index]}"
+    else
+      printf '  %s \\\n' "${files[index]}"
+    fi
+  done
+  printf 'git commit -m "%s"\n' "${message}"
+  echo
+}
+
+if [[ "${mode}" == "commands" ]]; then
+  echo "Current worktree git add commands:"
+  echo
+  print_add_commands "1-runtime-and-manual-review-core" "Commit 1: runtime and manual-review core"
+  print_add_commands "2-workflow-boundaries" "Commit 2: workflow boundaries"
+  print_add_commands "3-http-contract-and-verification" "Commit 3: HTTP contract and verification"
+  print_add_commands "4-integration-docs-and-examples" "Commit 4: integration docs and examples"
+  print_add_commands "5-release-materials" "Commit 5: release materials"
+  print_add_commands "supplemental-local-task-log" "Supplemental: local task log (decide manually)"
+
+  unmatched_lines="$(awk -F '\t' '$1 == "unmatched" { print $3 }' "${grouped_status_file}")"
+  if [[ -n "${unmatched_lines}" ]]; then
+    echo "Unmatched files still require manual review before staging:"
+    printf '%s\n' "${unmatched_lines}"
+    echo
+  fi
+fi
+
+if [[ "${mode}" == "sequence" ]]; then
+  echo "Current worktree commit sequence:"
+  echo
+  print_commit_sequence "1-runtime-and-manual-review-core" "Commit 1: runtime and manual-review core"
+  print_commit_sequence "2-workflow-boundaries" "Commit 2: workflow boundaries"
+  print_commit_sequence "3-http-contract-and-verification" "Commit 3: HTTP contract and verification"
+  print_commit_sequence "4-integration-docs-and-examples" "Commit 4: integration docs and examples"
+  print_commit_sequence "5-release-materials" "Commit 5: release materials"
+
+  supplemental_lines="$(awk -F '\t' '$1 == "supplemental-local-task-log" { print $3 }' "${grouped_status_file}")"
+  if [[ -n "${supplemental_lines}" ]]; then
+    echo "Supplemental local task log remains optional:"
+    printf '%s\n' "${supplemental_lines}" | while IFS= read -r file; do
+      [[ -n "${file}" ]] && printf '  - %s\n' "${file}"
+    done
+    echo
+  fi
+
+  unmatched_lines="$(awk -F '\t' '$1 == "unmatched" { print $3 }' "${grouped_status_file}")"
+  if [[ -n "${unmatched_lines}" ]]; then
+    echo "Unmatched files still require manual review before staging:"
+    printf '%s\n' "${unmatched_lines}"
+    echo
+  fi
+fi

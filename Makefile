@@ -1,4 +1,4 @@
-.PHONY: help run test fmt build docker-build compose-up compose-down compose-logs health example-json example-upload example-high-risk example-runtime example-human-review example-dashboard example-demo-artifacts example-package-demo example-validate-demo submit-helper stage-audit web-install web-dev web-build
+.PHONY: help run test verify fmt build docker-build compose-up compose-down compose-logs health example-json example-upload example-high-risk example-runtime example-human-review example-dashboard example-demo-artifacts example-package-demo example-validate-demo submit-helper stage-audit web-install web-dev web-build web-e2e
 
 BASE_URL ?= http://127.0.0.1:8080
 
@@ -6,6 +6,7 @@ help:
 	@echo "Available targets:"
 	@echo "  make run            - run the API with local defaults"
 	@echo "  make test           - run go test ./..."
+	@echo "  make verify         - run backend tests, frontend build, and browser smoke tests"
 	@echo "  make fmt            - format Go files"
 	@echo "  make build          - build ./cmd/aegis-api"
 	@echo "  make docker-build   - build the Docker image"
@@ -27,12 +28,15 @@ help:
 	@echo "  make web-install   - install frontend dependencies under web/"
 	@echo "  make web-dev       - start the Vue frontend"
 	@echo "  make web-build     - build the Vue frontend"
+	@echo "  make web-e2e       - run the frontend Playwright smoke tests"
 
 run:
 	go run ./cmd/aegis-api
 
 test:
 	go test ./...
+
+verify: test web-build web-e2e
 
 fmt:
 	gofmt -w $$(find cmd internal -name '*.go' | sort)
@@ -97,3 +101,6 @@ web-dev:
 
 web-build:
 	cd web && npm run build
+
+web-e2e:
+	cd web && npm run e2e
