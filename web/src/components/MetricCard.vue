@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import type { Component } from 'vue'
+import { ElCard } from 'element-plus'
+
+import AppIcon from './AppIcon.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -7,7 +9,11 @@ const props = withDefaults(
     title: string
     value: string | number
     description: string
-    icon: Component
+    iconName:
+      | 'data-line'
+      | 'warn-triangle'
+      | 'finished'
+      | 'reading'
     tone?: 'warm' | 'forest' | 'ink' | 'danger'
   }>(),
   {
@@ -24,7 +30,7 @@ const toneClassMap: Record<NonNullable<typeof props.tone>, string> = {
 </script>
 
 <template>
-  <article class="surface-card relative overflow-hidden p-5">
+  <ElCard class="surface-card relative overflow-hidden !border-none" shadow="never">
     <div
       class="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/90 to-transparent"
     />
@@ -45,11 +51,11 @@ const toneClassMap: Record<NonNullable<typeof props.tone>, string> = {
       </div>
 
       <div
-        class="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br"
+        class="flex h-12 w-12 items-center justify-center rounded-[10px] bg-gradient-to-br"
         :class="toneClassMap[props.tone]"
       >
-        <component :is="icon" class="h-6 w-6" />
+        <AppIcon :name="props.iconName" class="h-6 w-6" />
       </div>
     </div>
-  </article>
+  </ElCard>
 </template>

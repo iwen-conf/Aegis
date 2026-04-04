@@ -3,22 +3,34 @@ import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
-import Components from 'unplugin-vue-components/vite'
-import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [
-    vue(),
-    tailwindcss(),
-    Components({
-      dts: 'src/components.d.ts',
-      resolvers: [ElementPlusResolver({ importStyle: 'css' })],
-    }),
-  ],
+  plugins: [vue(), tailwindcss()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) {
+            return
+          }
+
+          if (id.includes('node_modules/@vue/') || id.includes('node_modules/vue/')) {
+            return 'vue-core'
+          }
+
+          if (id.includes('/axios/')) {
+            return 'axios'
+          }
+
+          return 'vendor'
+        },
+      },
     },
   },
   server: {

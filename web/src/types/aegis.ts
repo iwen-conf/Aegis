@@ -26,6 +26,10 @@ export interface ApiResponse<T> extends ApiMessageResponse {
   data: T
 }
 
+export interface TaskApiResponse<T> extends ApiResponse<T> {
+  runtime?: ReviewRuntimeState
+}
+
 export interface ReviewRuntimeState {
   task_id?: string
   status?: TaskStatus

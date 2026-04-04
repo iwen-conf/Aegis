@@ -10,15 +10,17 @@ import type {
   KnowledgeCategory,
   KnowledgeListData,
   ReportFormat,
+  ReviewRuntimeState,
   ReviewReport,
   ReviewAdminOverview,
   ReviewTaskListData,
+  TaskApiResponse,
   TaskStatus,
 } from '@/types/aegis'
 
 export interface WorkspaceConfig {
   baseUrl: string
-  adminToken: string
+  accessToken: string
 }
 
 export interface ReviewListQuery {
@@ -42,6 +44,7 @@ export interface ReportDownloadPayload {
 function createClient(config: WorkspaceConfig) {
   return axios.create({
     baseURL: config.baseUrl.trim() || undefined,
+    headers: buildAuthHeaders(config.accessToken),
   })
 }
 
@@ -55,21 +58,23 @@ function buildParams(params?: Record<string, string | number | undefined>) {
   )
 }
 
-function buildHeaders(
-  adminToken: string,
-  options?: {
-    requiresAdmin?: boolean
-    idempotency?: boolean
-  },
-): Record<string, string> {
+function buildAuthHeaders(accessToken: string): Record<string, string> {
+  if (!accessToken.trim()) {
+    return {}
+  }
+
+  return {
+    Authorization: `Bearer ${accessToken.trim()}`,
+  }
+}
+
+function buildHeaders(options?: {
+  idempotency?: boolean
+}): Record<string, string> {
   const headers: Record<string, string> = {}
 
   if (options?.idempotency) {
     headers['Idempotency-Key'] = crypto.randomUUID()
-  }
-
-  if (options?.requiresAdmin && adminToken.trim()) {
-    headers.Authorization = `Bearer ${adminToken.trim()}`
   }
 
   return headers
@@ -122,7 +127,6 @@ export function getAdminOverview(config: WorkspaceConfig, limit = 8) {
     url: '/v1/admin/overview',
     method: 'GET',
     params: buildParams({ limit }),
-    headers: buildHeaders(config.adminToken, { requiresAdmin: true }),
   })
 }
 
@@ -135,13 +139,19 @@ export function listKnowledge(config: WorkspaceConfig, query: KnowledgeListQuery
       limit: query.limit,
       q: query.q,
     }),
-    headers: buildHeaders(config.adminToken, { requiresAdmin: true }),
   })
 }
 
 export function getTaskDetail(config: WorkspaceConfig, taskID: string) {
-  return requestJSON<ApiResponse<ContractReviewTask>>(config, {
+  return requestJSON<TaskApiResponse<ContractReviewTask>>(config, {
     url: `/v1/reviews/${taskID}`,
+    method: 'GET',
+  })
+}
+
+export function getReviewRuntime(config: WorkspaceConfig, taskID: string) {
+  return requestJSON<ApiResponse<ReviewRuntimeState>>(config, {
+    url: `/v1/reviews/${taskID}/runtime`,
     method: 'GET',
   })
 }
@@ -161,10 +171,10 @@ export function getReviewReport(config: WorkspaceConfig, taskID: string) {
 }
 
 export function createReviewFromText(config: WorkspaceConfig, submission: CreateReviewTextSubmission) {
-  return requestJSON<ApiResponse<ContractReviewTask>>(config, {
+  return requestJSON<TaskApiResponse<ContractReviewTask>>(config, {
     url: '/v1/reviews',
     method: 'POST',
-    headers: buildHeaders(config.adminToken, { idempotency: true }),
+    headers: buildHeaders({ idempotency: true }),
     data: {
       contract_name: submission.contract_name,
       contract_type: submission.contract_type,
@@ -179,10 +189,10 @@ export function createReviewFromFile(config: WorkspaceConfig, submission: Create
   formData.set('contract_type', submission.contract_type)
   formData.set('file', submission.file)
 
-  return requestJSON<ApiResponse<ContractReviewTask>>(config, {
+  return requestJSON<TaskApiResponse<ContractReviewTask>>(config, {
     url: '/v1/reviews',
     method: 'POST',
-    headers: buildHeaders(config.adminToken, { idempotency: true }),
+    headers: buildHeaders({ idempotency: true }),
     data: formData,
   })
 }
@@ -192,10 +202,10 @@ export function submitHumanReview(
   taskID: string,
   submission: HumanReviewSubmission,
 ) {
-  return requestJSON<ApiResponse<ContractReviewTask>>(config, {
+  return requestJSON<TaskApiResponse<ContractReviewTask>>(config, {
     url: `/v1/reviews/${taskID}/resume`,
     method: 'POST',
-    headers: buildHeaders(config.adminToken, { idempotency: true }),
+    headers: buildHeaders({ idempotency: true }),
     data: submission,
   })
 }
@@ -224,10 +234,10 @@ export async function exportReviewReport(
 }
 
 export function rerunReview(config: WorkspaceConfig, taskID: string) {
-  return requestJSON<ApiResponse<ContractReviewTask>>(config, {
+  return requestJSON<TaskApiResponse<ContractReviewTask>>(config, {
     url: `/v1/reviews/${taskID}/rerun`,
     method: 'POST',
-    headers: buildHeaders(config.adminToken, { idempotency: true }),
+    headers: buildHeaders({ idempotency: true }),
   })
 }
 

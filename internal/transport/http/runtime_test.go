@@ -23,7 +23,7 @@ import (
 )
 
 func TestGetReviewRuntimeReturnsResumeAction(t *testing.T) {
-	handler, reviewService := newTestHandler(t)
+	handler, reviewService := newTestHandler(t, AuthConfig{})
 
 	task, err := reviewService.CreateReview(context.Background(), domain.CreateReviewRequest{
 		ContractName: "高风险合同",
@@ -73,7 +73,7 @@ func TestGetReviewRuntimeReturnsResumeAction(t *testing.T) {
 }
 
 func TestGetReviewRuntimeReturnsNotFound(t *testing.T) {
-	handler, _ := newTestHandler(t)
+	handler, _ := newTestHandler(t, AuthConfig{})
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/reviews/review_missing/runtime", nil)
 	recorder := httptest.NewRecorder()
@@ -85,7 +85,7 @@ func TestGetReviewRuntimeReturnsNotFound(t *testing.T) {
 }
 
 func TestCreateReviewReturnsRuntimeEnvelope(t *testing.T) {
-	handler, _ := newTestHandler(t)
+	handler, _ := newTestHandler(t, AuthConfig{})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/reviews", strings.NewReader(`{
 		"contract_name":"标准开发合同",
@@ -117,7 +117,7 @@ func TestCreateReviewReturnsRuntimeEnvelope(t *testing.T) {
 }
 
 func TestResumeReviewReturnsRuntimeEnvelope(t *testing.T) {
-	handler, reviewService := newTestHandler(t)
+	handler, reviewService := newTestHandler(t, AuthConfig{})
 
 	task, err := reviewService.CreateReview(context.Background(), domain.CreateReviewRequest{
 		ContractName: "待复核合同",
@@ -166,7 +166,37 @@ func TestResumeReviewReturnsRuntimeEnvelope(t *testing.T) {
 	}
 }
 
-func newTestHandler(t *testing.T) (*Handler, *service.ReviewService) {
+func TestReviewRoutesRejectMissingTokenWhenConfigured(t *testing.T) {
+	handler, _ := newTestHandler(t, AuthConfig{BearerToken: "secret"})
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/reviews?limit=5", nil)
+	recorder := httptest.NewRecorder()
+	handler.Routes().ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d", recorder.Code)
+	}
+}
+
+func TestCreateReviewAcceptsBearerTokenWhenConfigured(t *testing.T) {
+	handler, _ := newTestHandler(t, AuthConfig{BearerToken: "secret"})
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/reviews", strings.NewReader(`{
+		"contract_name":"标准开发合同",
+		"contract_type":"software_development_agreement",
+		"content":"甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码、文档和部署说明。\n验收期为10个工作日。\n付款安排为首付款、里程碑付款和尾款。\n开具增值税专用发票。"
+	}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer secret")
+	recorder := httptest.NewRecorder()
+	handler.Routes().ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d", recorder.Code)
+	}
+}
+
+func newTestHandler(t *testing.T, authConfig AuthConfig) (*Handler, *service.ReviewService) {
 	t.Helper()
 
 	taskStore := memory.NewTaskStore()
@@ -190,6 +220,6 @@ func newTestHandler(t *testing.T) (*Handler, *service.ReviewService) {
 
 	reviewService := service.NewReviewService(engine, taskStore, idempotencyStore, reporter.NewBuilder())
 	reviewRunner := adkrunner.NewReviewRunner(reviewService)
-	handler := NewHandler(observability.NewLogger(), reviewService, reviewRunner, service.NewKnowledgeService(knowledgeLibrary), AuthConfig{})
+	handler := NewHandler(observability.NewLogger(), reviewService, reviewRunner, service.NewKnowledgeService(knowledgeLibrary), authConfig)
 	return handler, reviewService
 }

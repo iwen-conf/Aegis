@@ -1,8 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ElTag } from 'element-plus'
 
 import { formatStatusLabel } from '@/lib/format'
 import type { TaskStatus } from '@/types/aegis'
+
+type TagTone = 'success' | 'warning' | 'danger' | 'info'
+type TagEffect = 'light' | 'plain'
 
 const props = defineProps<{
   status?: TaskStatus
@@ -13,39 +17,33 @@ const appearance = computed(() => {
     case 'completed':
       return {
         label: formatStatusLabel(props.status),
-        type: 'success',
-        className: 'border-transparent bg-[rgba(35,108,74,0.12)] text-[var(--app-success)]',
+        type: 'success' as TagTone,
+        effect: 'light' as TagEffect,
       }
     case 'awaiting_human_review':
       return {
         label: formatStatusLabel(props.status),
-        type: 'warning',
-        className: 'border-transparent bg-[rgba(178,108,24,0.14)] text-[var(--app-warning)]',
+        type: 'warning' as TagTone,
+        effect: 'light' as TagEffect,
       }
     case 'failed':
       return {
         label: formatStatusLabel(props.status),
-        type: 'danger',
-        className: 'border-transparent bg-[rgba(195,79,57,0.12)] text-[var(--app-danger)]',
+        type: 'danger' as TagTone,
+        effect: 'light' as TagEffect,
       }
     default:
       return {
         label: formatStatusLabel(props.status),
-        type: 'info',
-        className:
-          'border-transparent bg-[rgba(24,32,36,0.08)] text-[var(--app-muted-strong)]',
+        type: 'info' as TagTone,
+        effect: 'plain' as TagEffect,
       }
   }
 })
 </script>
 
 <template>
-  <el-tag
-    round
-    effect="light"
-    :type="appearance.type as never"
-    :class="['status-pill', appearance.className]"
-  >
+  <ElTag class="status-pill status-badge" :type="appearance.type" :effect="appearance.effect">
     {{ appearance.label }}
-  </el-tag>
+  </ElTag>
 </template>

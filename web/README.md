@@ -4,8 +4,8 @@
 
 - Vue 3
 - Vite
-- Element Plus
-- Element Plus Icons
+- Axios
+- 本地轻量组件与 SVG 图标
 - Tailwind CSS
 
 ## 本地启动
@@ -32,10 +32,14 @@ npm run dev
 
 ```bash
 VITE_AEGIS_BASE_URL=http://127.0.0.1:8080
-VITE_AEGIS_ADMIN_TOKEN=replace-with-admin-token
+VITE_AEGIS_ACCESS_TOKEN=replace-with-access-token
 ```
 
-如果不提供后台访问口令，页面仍可提交合同并查看公开任务列表，但不会显示待人工确认列表和知识库。
+兼容说明：
+
+- 旧变量 `VITE_AEGIS_ADMIN_TOKEN` 仍可继续使用
+- 如果不提供访问口令，页面仍可按本地演示模式提交合同并查看最近任务
+- 如果服务端启用了 Bearer Token，页面会在填写访问口令后自动同时访问受保护的主接口与后台接口
 
 ## 生产构建
 

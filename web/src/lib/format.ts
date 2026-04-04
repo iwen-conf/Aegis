@@ -3,10 +3,18 @@ import type {
   HumanReviewAction,
   KnowledgeCategory,
   ReviewStage,
+  ReviewRuntimeState,
   RiskLevel,
   SpecialistAgent,
   TaskStatus,
 } from '@/types/aegis'
+
+interface TaskProgressLike {
+  status?: TaskStatus
+  current_stage?: ReviewStage
+  needs_human_review?: boolean
+  resume_action?: ReviewRuntimeState['resume_action']
+}
 
 export function formatDateTime(value?: string | number | null): string {
   if (!value) {
@@ -128,6 +136,46 @@ export function formatHumanActionLabel(value?: HumanReviewAction): string {
   }
 
   return value ? map[value] : '待确认'
+}
+
+export function formatTaskNextStep(value?: TaskProgressLike): string {
+  if (!value) {
+    return '等待系统更新下一步。'
+  }
+
+  if (value.resume_action === 'submit_human_review' || value.status === 'awaiting_human_review') {
+    return '请提交处理结论。'
+  }
+
+  if (value.status === 'completed') {
+    return '可查看并下载结果。'
+  }
+
+  if (value.status === 'failed') {
+    return '请查看原因后重新发起审查。'
+  }
+
+  switch (value.current_stage) {
+    case 'parse':
+      return '正在读取合同内容。'
+    case 'rules':
+      return '正在检查基础条款。'
+    case 'specialist_review':
+      return '正在整理法务、财务和商务意见。'
+    case 'aggregate':
+      return '正在汇总结论。'
+    case 'human_review':
+      return '正在等待处理结论。'
+    case 'report':
+      return '正在生成结果。'
+    case 'ingest':
+    default:
+      return '正在接收合同。'
+  }
+}
+
+export function isTaskActive(value?: TaskProgressLike): boolean {
+  return value?.status === 'pending' || value?.status === 'awaiting_human_review'
 }
 
 export function trimText(value?: string, fallback = '暂无说明'): string {
