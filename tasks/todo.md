@@ -218,6 +218,28 @@
 - [x] Support both JSON and multipart import parsing for knowledge catalogs.
 - [x] Add focused service coverage for knowledge CRUD behavior.
 - [x] Re-run formatting and full test verification.
+
+## Model Settings Runtime Plan
+
+- [ ] Add a runtime-managed model settings controller with file persistence and hot-swappable reviewer updates.
+- [ ] Expose admin endpoints to read current model settings, fetch available models, and save settings.
+- [ ] Extend the web workspace settings panel to edit Base URL, API key, model backend, fetch model choices, and save changes.
+- [ ] Re-run formatting, backend tests, and frontend build verification.
+
+## Hertz Migration Plan
+
+- [x] Replace the current `net/http` API transport with Hertz while preserving existing paths and response payloads.
+- [x] Migrate bearer-token middleware, request parsing, file upload handling, and response helpers to Hertz request contexts.
+- [x] Rewrite HTTP transport tests to use Hertz unit-test helpers instead of `httptest`.
+- [x] Re-run `go test ./...` and `npm run build` after the migration.
+
+## Hertz Migration Review
+
+- Replaced the API server bootstrap in `internal/app/app.go` with a Hertz server and graceful shutdown path.
+- Reworked `internal/transport/http` to register Hertz route groups, Hertz middleware, and Hertz request-context based handlers while preserving the existing `/healthz`, `/v1/reviews*`, and `/v1/admin/*` surface.
+- Switched HTTP transport tests to Hertz `ut.PerformRequest(...)` helpers and kept the existing response-shape assertions intact.
+- Added `github.com/cloudwego/hertz v0.10.4` and its resolved dependencies through `go mod tidy`.
+- Re-ran `go test ./...` and `npm run build` successfully after the migration.
 - [x] Verify live knowledge API requests.
 
 ## Knowledge Admin API Review
