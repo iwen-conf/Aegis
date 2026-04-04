@@ -47,3 +47,29 @@ VITE_AEGIS_ACCESS_TOKEN=replace-with-access-token
 cd web
 npm run build
 ```
+
+## 浏览器回归
+
+这套前端现在带了一组 Playwright 冒烟用例，覆盖设置弹层里的模型配置关键路径：
+
+- 读取外部模型列表并保存模型设置
+- 在内置审查模式下清除已保存的外部访问密钥
+
+运行方式：
+
+```bash
+cd web
+npm run e2e
+```
+
+如果你更习惯从仓库根目录执行，也可以直接运行：
+
+```bash
+make web-e2e
+```
+
+如果你要一次完成后端测试、前端构建和浏览器冒烟验证，可以直接在仓库根目录运行：
+
+```bash
+make verify
+```

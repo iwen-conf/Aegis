@@ -13,6 +13,7 @@ export type SpecialistAgent = 'legal' | 'finance' | 'business' | 'system' | 'hum
 export type KnowledgeCategory = 'clause' | 'precedent'
 export type HumanReviewAction = 'approved' | 'needs_changes' | 'rejected'
 export type ReportFormat = 'json' | 'markdown'
+export type LLMProvider = 'rulebased' | 'openai_compatible'
 
 export interface ApiMessageResponse {
   message: string
@@ -191,6 +192,31 @@ export interface KnowledgeListData {
   items: KnowledgeSnippet[]
   count?: number
   summary?: KnowledgeSummary
+}
+
+export interface LLMSettingsView {
+  provider: LLMProvider
+  base_url: string
+  model: string
+  api_key_configured: boolean
+}
+
+export interface LLMSettingsInput {
+  provider: LLMProvider
+  base_url: string
+  api_key?: string
+  model: string
+  keep_existing_api_key?: boolean
+  clear_api_key?: boolean
+}
+
+export interface LLMModelOption {
+  id: string
+}
+
+export interface LLMModelListData {
+  items: LLMModelOption[]
+  count?: number
 }
 
 export interface CreateReviewTextSubmission {

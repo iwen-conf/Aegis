@@ -8,14 +8,17 @@ import {
   getAdminOverview,
   getErrorMessage,
   getHealth,
+  getLLMSettings,
   getReviewRuntime,
   getReviewReport,
   getTaskDetail,
   hasResponseStatus,
   listKnowledge,
+  listLLMModels,
   listReviewVersions,
   listReviews,
   rerunReview,
+  saveLLMSettings,
   submitHumanReview,
   type WorkspaceConfig,
 } from '@/lib/api'
@@ -28,6 +31,10 @@ import type {
   KnowledgeCategory,
   KnowledgeSnippet,
   KnowledgeSummary,
+  LLMModelOption,
+  LLMProvider,
+  LLMSettingsInput,
+  LLMSettingsView,
   ReportFormat,
   ReviewAdminOverview,
   ReviewRuntimeState,
@@ -37,6 +44,14 @@ import type {
 
 const BASE_URL_STORAGE_KEY = 'aegis-workspace-base-url'
 const ADMIN_TOKEN_STORAGE_KEY = 'aegis-workspace-admin-token'
+const DEFAULT_LLM_BASE_URL = 'https://api.openai.com/v1'
+
+interface LLMSettingsFormState {
+  provider: LLMProvider
+  baseUrl: string
+  apiKey: string
+  model: string
+}
 
 function normalizeWorkspaceBaseUrl(value: string): string {
   const trimmed = value.trim()
@@ -117,6 +132,10 @@ export function useAegisWorkspace() {
   const recentTasks = ref<ReviewTaskSummary[]>([])
   const knowledgeSnippets = ref<KnowledgeSnippet[]>([])
   const knowledgeSummary = ref<KnowledgeSummary | null>(null)
+  const currentLLMSettings = ref<LLMSettingsView | null>(null)
+  const llmModelOptions = ref<LLMModelOption[]>([])
+  const llmSettingsError = ref('')
+  const llmAPIKeyConfigured = ref(false)
   const selectedTask = ref<ContractReviewTask | null>(null)
   const selectedRuntime = ref<ReviewRuntimeState | null>(null)
   const taskVersions = ref<ReviewTaskSummary[]>([])
@@ -147,10 +166,20 @@ export function useAegisWorkspace() {
     notes: '请根据风险项逐条调整，并补充修订后的确认说明。',
   })
 
+  const llmSettings = reactive<LLMSettingsFormState>({
+    provider: 'rulebased',
+    baseUrl: DEFAULT_LLM_BASE_URL,
+    apiKey: '',
+    model: '',
+  })
+
   const loading = reactive({
     workspace: false,
     recent: false,
     admin: false,
+    settings: false,
+    models: false,
+    saveSettings: false,
     knowledge: false,
     create: false,
     detail: false,
@@ -221,6 +250,93 @@ export function useAegisWorkspace() {
     return taskIDs.size
   })
 
+  const usesExternalLLM = computed(() => llmSettings.provider === 'openai_compatible')
+  const currentLLMProviderLabel = computed(() => {
+    return currentLLMSettings.value?.provider === 'openai_compatible' ? 'OpenAI 兼容服务' : '内置审查'
+  })
+  const currentLLMStatusSummary = computed(() => {
+    if (!currentLLMSettings.value) {
+      return '正在读取当前生效配置。'
+    }
+
+    if (currentLLMSettings.value.provider === 'rulebased') {
+      if (currentLLMSettings.value.api_key_configured) {
+        return '当前服务端使用内置审查模式，但仍保留了一份已保存的外部访问密钥。'
+      }
+
+      return '当前服务端使用内置审查模式。'
+    }
+
+    const model = currentLLMSettings.value.model?.trim()
+    if (!model) {
+      return '当前服务端已切换到外部模型模式，但还没有选择模型。'
+    }
+
+    return `当前服务端使用 ${model}。`
+  })
+  const hasLLMAccessKey = computed(
+    () => llmAPIKeyConfigured.value || llmSettings.apiKey.trim().length > 0,
+  )
+  const llmSettingsDirty = computed(() => {
+    if (!currentLLMSettings.value) {
+      return true
+    }
+
+    if (llmSettings.apiKey.trim()) {
+      return true
+    }
+
+    return (
+      currentLLMSettings.value.provider !== llmSettings.provider ||
+      (currentLLMSettings.value.base_url?.trim() || DEFAULT_LLM_BASE_URL) !==
+        (llmSettings.baseUrl.trim() || DEFAULT_LLM_BASE_URL) ||
+      (currentLLMSettings.value.model?.trim() || '') !== llmSettings.model.trim()
+    )
+  })
+  const canSaveLLMSettings = computed(() => {
+    if (!llmSettingsDirty.value) {
+      return false
+    }
+
+    if (!usesExternalLLM.value) {
+      return true
+    }
+
+    return hasLLMAccessKey.value && llmSettings.model.trim().length > 0
+  })
+  const canDisableExternalLLM = computed(() => {
+    if (!currentLLMSettings.value || loading.saveSettings) {
+      return false
+    }
+
+    return currentLLMSettings.value.provider === 'openai_compatible'
+  })
+  const canClearSavedLLMAPIKey = computed(() => {
+    if (!currentLLMSettings.value || loading.saveSettings) {
+      return false
+    }
+
+    return (
+      currentLLMSettings.value.provider === 'rulebased' &&
+      currentLLMSettings.value.api_key_configured
+    )
+  })
+  const llmAPIKeyHint = computed(() => {
+    if (usesExternalLLM.value) {
+      if (llmAPIKeyConfigured.value) {
+        return '当前已保存访问密钥。留空保存会继续沿用。'
+      }
+
+      return '填写访问密钥后，才能读取可用模型并保存设置。'
+    }
+
+    if (currentLLMSettings.value?.api_key_configured) {
+      return '当前已切回内置审查；如果不再需要外部模型，可直接清除已保存的访问密钥。'
+    }
+
+    return '当前使用内置审查模式，无需额外填写模型服务信息。'
+  })
+
   watch(
     () => reviewFilters.status,
     (nextStatus, previousStatus) => {
@@ -235,6 +351,25 @@ export function useAegisWorkspace() {
     (nextCategory, previousCategory) => {
       if (nextCategory !== previousCategory) {
         void loadKnowledgeOnly()
+      }
+    },
+  )
+
+  watch(
+    () => llmSettings.provider,
+    (nextProvider, previousProvider) => {
+      if (nextProvider === previousProvider) {
+        return
+      }
+
+      llmSettingsError.value = ''
+      if (nextProvider === 'rulebased') {
+        llmModelOptions.value = []
+        return
+      }
+
+      if (!llmSettings.baseUrl.trim()) {
+        llmSettings.baseUrl = DEFAULT_LLM_BASE_URL
       }
     },
   )
@@ -330,6 +465,177 @@ export function useAegisWorkspace() {
     }
 
     await Promise.all([loadAdminOverviewOnly(), loadKnowledgeCatalogOnly()])
+  }
+
+  function applyLLMSettingsView(settings: LLMSettingsView) {
+    currentLLMSettings.value = { ...settings }
+    llmSettings.provider = settings.provider ?? 'rulebased'
+    llmSettings.baseUrl = settings.base_url?.trim() || DEFAULT_LLM_BASE_URL
+    llmSettings.model = settings.model?.trim() || ''
+    llmSettings.apiKey = ''
+    llmAPIKeyConfigured.value = Boolean(settings.api_key_configured)
+  }
+
+  function buildLLMSettingsInput(): LLMSettingsInput {
+    const apiKey = llmSettings.apiKey.trim()
+    const input: LLMSettingsInput = {
+      provider: llmSettings.provider,
+      base_url: llmSettings.baseUrl.trim() || DEFAULT_LLM_BASE_URL,
+      model: llmSettings.model.trim(),
+    }
+
+    if (apiKey) {
+      input.api_key = apiKey
+    } else if (llmAPIKeyConfigured.value) {
+      input.keep_existing_api_key = true
+    }
+
+    return input
+  }
+
+  async function prepareSettingsPanel() {
+    loading.settings = true
+    llmSettingsError.value = ''
+
+    try {
+      const response = await getLLMSettings(config.value)
+      applyLLMSettingsView(response.data)
+
+      if (response.data.provider === 'openai_compatible' && response.data.api_key_configured) {
+        await fetchLLMModels({ silent: true })
+      } else {
+        llmModelOptions.value = []
+      }
+    } catch (error) {
+      llmSettingsError.value = getErrorMessage(error)
+    } finally {
+      loading.settings = false
+    }
+  }
+
+  async function restoreLLMSettings() {
+    if (!currentLLMSettings.value) {
+      await prepareSettingsPanel()
+      return
+    }
+
+    applyLLMSettingsView(currentLLMSettings.value)
+    llmSettingsError.value = ''
+
+    if (currentLLMSettings.value.provider === 'openai_compatible' && currentLLMSettings.value.api_key_configured) {
+      await fetchLLMModels({ silent: true })
+      return
+    }
+
+    llmModelOptions.value = []
+  }
+
+  async function fetchLLMModels(options?: { silent?: boolean }) {
+    if (!usesExternalLLM.value) {
+      llmModelOptions.value = []
+      return
+    }
+
+    loading.models = true
+    llmSettingsError.value = ''
+
+    try {
+      const response = await listLLMModels(config.value, buildLLMSettingsInput())
+      llmModelOptions.value = response.data.items ?? []
+
+      if (!llmSettings.model.trim() && llmModelOptions.value[0]?.id) {
+        llmSettings.model = llmModelOptions.value[0].id
+      }
+
+      if (!options?.silent) {
+        notifySuccess('可选模型列表已更新。')
+      }
+    } catch (error) {
+      const message = getErrorMessage(error)
+      llmSettingsError.value = message
+      if (!options?.silent) {
+        notifyError(message)
+      }
+    } finally {
+      loading.models = false
+    }
+  }
+
+  async function saveLLMConfiguration() {
+    if (!canSaveLLMSettings.value) {
+      notifyError('请先补全模型服务信息，再保存设置。')
+      return
+    }
+
+    loading.saveSettings = true
+    llmSettingsError.value = ''
+
+    try {
+      const response = await saveLLMSettings(config.value, buildLLMSettingsInput())
+      applyLLMSettingsView(response.data)
+      notifySuccess('模型设置已保存并立即生效。')
+    } catch (error) {
+      const message = getErrorMessage(error)
+      llmSettingsError.value = message
+      notifyError(message)
+    } finally {
+      loading.saveSettings = false
+    }
+  }
+
+  async function disableExternalLLM() {
+    if (!canDisableExternalLLM.value) {
+      return
+    }
+
+    loading.saveSettings = true
+    llmSettingsError.value = ''
+
+    try {
+      const response = await saveLLMSettings(config.value, {
+        provider: 'rulebased',
+        base_url: DEFAULT_LLM_BASE_URL,
+        model: '',
+        clear_api_key: true,
+      })
+
+      llmModelOptions.value = []
+      applyLLMSettingsView(response.data)
+      notifySuccess('已切回内置审查，并清除已保存的外部访问密钥。')
+    } catch (error) {
+      const message = getErrorMessage(error)
+      llmSettingsError.value = message
+      notifyError(message)
+    } finally {
+      loading.saveSettings = false
+    }
+  }
+
+  async function clearSavedLLMAPIKey() {
+    if (!canClearSavedLLMAPIKey.value) {
+      return
+    }
+
+    loading.saveSettings = true
+    llmSettingsError.value = ''
+
+    try {
+      const response = await saveLLMSettings(config.value, {
+        provider: 'rulebased',
+        base_url: DEFAULT_LLM_BASE_URL,
+        model: '',
+        clear_api_key: true,
+      })
+
+      applyLLMSettingsView(response.data)
+      notifySuccess('已清除已保存的外部访问密钥。')
+    } catch (error) {
+      const message = getErrorMessage(error)
+      llmSettingsError.value = message
+      notifyError(message)
+    } finally {
+      loading.saveSettings = false
+    }
   }
 
   async function loadAdminOverviewOnly() {
@@ -670,6 +976,7 @@ export function useAegisWorkspace() {
     writeStoredValue(BASE_URL_STORAGE_KEY, normalizedBaseUrl)
     writeStoredValue(ADMIN_TOKEN_STORAGE_KEY, adminToken.value)
     void refreshWorkspace()
+    notifySuccess('连接设置已保存。')
   }
 
   async function refreshOpenTaskRuntime() {
@@ -761,8 +1068,12 @@ export function useAegisWorkspace() {
     adminError,
     adminToken,
     baseUrl,
+    canClearSavedLLMAPIKey,
+    canDisableExternalLLM,
+    canSaveLLMSettings,
     detailError,
     detailOpen,
+    fetchLLMModels,
     hasAdminToken,
     health,
     humanReviewForm,
@@ -770,26 +1081,40 @@ export function useAegisWorkspace() {
     knowledgeSnippets,
     knowledgeSummary,
     lastRefreshAt,
+    llmAPIKeyConfigured,
+    llmAPIKeyHint,
+    currentLLMProviderLabel,
+    currentLLMStatusSummary,
+    llmModelOptions,
+    llmSettings,
+    llmSettingsError,
+    llmSettingsDirty,
     liveTaskCount,
     loading,
     downloadSelectedReport,
     closeTaskDetail,
+    clearSavedLLMAPIKey,
     loadHealthAndRecentTasks,
     loadKnowledgeOnly,
     openTaskDetail,
     overview,
+    prepareSettingsPanel,
     refreshLiveWorkspace,
     reportReady,
     recentTasks,
     refreshWorkspace,
     reviewFilters,
     saveConnection,
+    saveLLMConfiguration,
+    disableExternalLLM,
+    restoreLLMSettings,
     selectedTask,
     selectedRuntime,
     startNewVersion,
     submitDecision,
     submitReview,
     taskVersions,
+    usesExternalLLM,
     canStartNewVersion,
     versionsError,
     workspaceError,

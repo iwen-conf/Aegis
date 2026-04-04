@@ -108,17 +108,23 @@ defineExpose({ reset })
 
     <ElForm label-position="top">
       <div class="grid gap-4 md:grid-cols-2">
-        <ElFormItem label="合同名称">
+        <ElFormItem label="合同名称" data-testid="composer-contract-name-field">
           <ElInput
             v-model="contractName"
+            data-testid="composer-contract-name"
             placeholder="例如：示例开发合同"
             :maxlength="80"
             show-word-limit
           />
         </ElFormItem>
 
-        <ElFormItem label="合同类型">
-          <ElSelect v-model="contractType" placeholder="请选择合同类型" class="w-full">
+        <ElFormItem label="合同类型" data-testid="composer-contract-type-field">
+          <ElSelect
+            v-model="contractType"
+            data-testid="composer-contract-type"
+            placeholder="请选择合同类型"
+            class="w-full"
+          >
             <ElOption
               v-for="option in contractTypeOptions"
               :key="option.value"
@@ -132,13 +138,16 @@ defineExpose({ reset })
 
     <div class="space-y-3">
       <template v-if="mode === 'text'">
-        <ElInput
-          v-model="content"
-          type="textarea"
-          :rows="6"
-          resize="vertical"
-          placeholder="粘贴需要审查的合同内容，系统会自动整理重点并给出下一步建议。"
-        />
+        <div data-testid="composer-contract-content-field">
+          <ElInput
+            v-model="content"
+            data-testid="composer-contract-content"
+            type="textarea"
+            :rows="6"
+            resize="vertical"
+            placeholder="粘贴需要审查的合同内容，系统会自动整理重点并给出下一步建议。"
+          />
+        </div>
       </template>
 
       <template v-else>
@@ -184,7 +193,7 @@ defineExpose({ reset })
       <p class="text-sm text-[var(--app-muted)]">
         提交后生成摘要、风险和建议动作。
       </p>
-      <ElButton type="primary" :loading="props.loading" @click="handleSubmit">
+      <ElButton type="primary" data-testid="composer-submit" :loading="props.loading" @click="handleSubmit">
         提交审查
       </ElButton>
     </div>

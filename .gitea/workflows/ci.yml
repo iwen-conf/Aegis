@@ -28,16 +28,16 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Run Go tests
-        run: go test ./...
-
       - name: Install frontend dependencies
         working-directory: web
         run: npm ci
 
-      - name: Build frontend workspace
+      - name: Install Playwright browser dependencies
         working-directory: web
-        run: npm run build
+        run: npx playwright install --with-deps chromium
+
+      - name: Run consolidated verification
+        run: make verify
 
       - name: Build API image
         run: docker build -t aegis-api:ci .

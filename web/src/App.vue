@@ -4,7 +4,9 @@ import { useRoute } from 'vue-router'
 import {
   ElButton,
   ElInput,
+  ElOption,
   ElPopover,
+  ElSelect,
 } from 'element-plus'
 
 import AppIcon from '@/components/AppIcon.vue'
@@ -134,54 +136,220 @@ onBeforeUnmount(() => {
 
       <ElPopover
         placement="right-start"
-        :width="420"
+        :width="520"
         trigger="click"
+        @show="workspace.prepareSettingsPanel"
       >
         <template #reference>
-          <button type="button" class="app-sidebar-item">
+          <button type="button" class="app-sidebar-item" data-testid="open-settings">
             <AppIcon name="setting" class="h-5 w-5" />
             <span class="app-sidebar-tooltip">连接设置</span>
           </button>
         </template>
 
-        <div class="space-y-4">
-          <h3 class="text-sm font-semibold text-[var(--app-ink)]">连接与权限</h3>
-
-          <div class="space-y-3">
-            <label class="space-y-1.5">
-              <span class="field-label">服务地址</span>
-              <ElInput
-                v-model="workspace.baseUrl.value"
-                placeholder="默认通过本地代理 http://127.0.0.1:8080"
-                size="small"
-              />
-            </label>
-
-            <label class="space-y-1.5">
-              <span class="field-label">访问口令</span>
-              <ElInput
-                v-model="workspace.adminToken.value"
-                type="password"
-                placeholder="填写后访问受保护的后台接口"
-                size="small"
-              />
-            </label>
-          </div>
-
-          <div class="flex items-center justify-between gap-3">
-            <p class="text-xs text-[var(--app-muted)]">
-              未填口令时使用本地演示模式。
-            </p>
-            <div class="flex gap-2">
-              <ElButton size="small" @click="workspace.refreshWorkspace">
-                <AppIcon name="refresh" class="mr-1 h-3 w-3" />
-                重新加载
-              </ElButton>
-              <ElButton type="primary" size="small" @click="workspace.saveConnection">
-                保存
-              </ElButton>
+        <div class="space-y-5">
+          <section class="space-y-4">
+            <div class="space-y-1">
+              <h3 class="text-sm font-semibold text-[var(--app-ink)]">连接与权限</h3>
+              <p class="text-xs text-[var(--app-muted)]">
+                保存后会更新当前工作台的连接地址和访问口令。
+              </p>
             </div>
-          </div>
+
+            <div class="space-y-3">
+              <label class="space-y-1.5" data-testid="connection-base-url-field">
+                <span class="field-label">服务地址</span>
+                <ElInput
+                  v-model="workspace.baseUrl.value"
+                  data-testid="connection-base-url"
+                  placeholder="留空时默认通过本地代理连接"
+                  size="small"
+                />
+              </label>
+
+              <label class="space-y-1.5" data-testid="connection-access-token-field">
+                <span class="field-label">访问口令</span>
+                <ElInput
+                  v-model="workspace.adminToken.value"
+                  data-testid="connection-access-token"
+                  type="password"
+                  show-password
+                  placeholder="需要访问受保护接口时填写"
+                  size="small"
+                />
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+              <p class="text-xs text-[var(--app-muted)]">
+                如果服务开启了访问保护，请先填写访问口令。
+              </p>
+              <div class="flex gap-2">
+                <ElButton size="small" data-testid="refresh-workspace" @click="workspace.refreshWorkspace">
+                  <AppIcon name="refresh" class="mr-1 h-3 w-3" />
+                  重新加载
+                </ElButton>
+                <ElButton type="primary" size="small" data-testid="save-connection" @click="workspace.saveConnection">
+                  保存连接
+                </ElButton>
+              </div>
+            </div>
+          </section>
+
+          <section class="space-y-4 border-t border-[var(--app-line)] pt-4">
+            <div class="space-y-1">
+              <h3 class="text-sm font-semibold text-[var(--app-ink)]">模型设置</h3>
+              <p class="text-xs text-[var(--app-muted)]">
+                这里的设置会保存到服务端，并在下一次审查时立即生效。
+              </p>
+            </div>
+
+            <div class="rounded-[var(--radius-sm)] bg-[var(--app-primary-soft)] px-3 py-2.5">
+              <div class="flex items-center justify-between gap-3">
+                <p class="text-xs font-semibold text-[var(--app-ink)]">
+                  当前生效配置
+                </p>
+                <span class="text-[11px] font-medium text-[var(--app-primary-strong)]">
+                  {{ workspace.currentLLMProviderLabel.value }}
+                </span>
+              </div>
+              <p class="mt-1 text-xs text-[var(--app-ink-secondary)]">
+                {{ workspace.currentLLMStatusSummary.value }}
+              </p>
+            </div>
+
+            <div
+              v-if="workspace.llmSettingsError.value"
+              class="rounded-[var(--radius-sm)] bg-[var(--app-danger-soft)] px-3 py-2 text-xs text-[var(--app-danger)]"
+            >
+              {{ workspace.llmSettingsError.value }}
+            </div>
+
+            <div class="space-y-3">
+              <label class="space-y-1.5" data-testid="llm-provider-field">
+                <span class="field-label">模型接入方式</span>
+                <ElSelect
+                  v-model="workspace.llmSettings.provider"
+                  data-testid="llm-provider"
+                  class="w-full"
+                  size="small"
+                  :loading="workspace.loading.settings"
+                >
+                  <ElOption label="内置审查" value="rulebased" />
+                  <ElOption label="OpenAI 兼容服务" value="openai_compatible" />
+                </ElSelect>
+              </label>
+
+              <label class="space-y-1.5" data-testid="llm-base-url-field">
+                <span class="field-label">模型服务地址</span>
+                <ElInput
+                  v-model="workspace.llmSettings.baseUrl"
+                  data-testid="llm-base-url"
+                  :disabled="!workspace.usesExternalLLM.value"
+                  placeholder="例如 https://api.openai.com/v1"
+                  size="small"
+                />
+              </label>
+
+              <label class="space-y-1.5" data-testid="llm-api-key-field">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="field-label">访问密钥</span>
+                  <span
+                    v-if="workspace.llmAPIKeyConfigured.value"
+                    class="text-[11px] font-medium text-[var(--app-success)]"
+                  >
+                    已保存
+                  </span>
+                </div>
+                <ElInput
+                  v-model="workspace.llmSettings.apiKey"
+                  data-testid="llm-api-key"
+                  :disabled="!workspace.usesExternalLLM.value"
+                  type="password"
+                  show-password
+                  placeholder="留空保存会继续沿用当前密钥"
+                  size="small"
+                />
+              </label>
+
+              <label class="space-y-1.5" data-testid="llm-model-field">
+                <span class="field-label">模型名称</span>
+                <ElSelect
+                  v-model="workspace.llmSettings.model"
+                  data-testid="llm-model"
+                  class="w-full"
+                  size="small"
+                  filterable
+                  allow-create
+                  default-first-option
+                  clearable
+                  :disabled="!workspace.usesExternalLLM.value"
+                  placeholder="可先读取模型，也可直接填写"
+                >
+                  <ElOption
+                    v-for="item in workspace.llmModelOptions.value"
+                    :key="item.id"
+                    :label="item.id"
+                    :value="item.id"
+                  />
+                </ElSelect>
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+              <p class="text-xs text-[var(--app-muted)]">
+                {{ workspace.llmAPIKeyHint.value }}
+              </p>
+              <div class="flex gap-2">
+                <ElButton
+                  size="small"
+                  data-testid="restore-llm-settings"
+                  :disabled="!workspace.llmSettingsDirty.value"
+                  @click="workspace.restoreLLMSettings"
+                >
+                  恢复当前设置
+                </ElButton>
+                <ElButton
+                  size="small"
+                  data-testid="clear-llm-api-key"
+                  :disabled="!workspace.canClearSavedLLMAPIKey.value"
+                  @click="workspace.clearSavedLLMAPIKey"
+                >
+                  清除已保存密钥
+                </ElButton>
+                <ElButton
+                  size="small"
+                  type="danger"
+                  plain
+                  data-testid="disable-external-llm"
+                  :disabled="!workspace.canDisableExternalLLM.value"
+                  @click="workspace.disableExternalLLM"
+                >
+                  停用外部模型
+                </ElButton>
+                <ElButton
+                  size="small"
+                  data-testid="fetch-llm-models"
+                  :disabled="!workspace.usesExternalLLM.value"
+                  :loading="workspace.loading.models"
+                  @click="workspace.fetchLLMModels()"
+                >
+                  <AppIcon name="refresh" class="mr-1 h-3 w-3" />
+                  读取模型
+                </ElButton>
+                <ElButton
+                  type="primary"
+                  size="small"
+                  data-testid="save-llm-settings"
+                  :loading="workspace.loading.saveSettings"
+                  :disabled="!workspace.canSaveLLMSettings.value"
+                  @click="workspace.saveLLMConfiguration"
+                >
+                  保存模型设置
+                </ElButton>
+              </div>
+            </div>
+          </section>
         </div>
       </ElPopover>
     </nav>

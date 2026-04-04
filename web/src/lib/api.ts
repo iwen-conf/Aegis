@@ -9,6 +9,9 @@ import type {
   HumanReviewSubmission,
   KnowledgeCategory,
   KnowledgeListData,
+  LLMModelListData,
+  LLMSettingsInput,
+  LLMSettingsView,
   ReportFormat,
   ReviewRuntimeState,
   ReviewReport,
@@ -139,6 +142,29 @@ export function listKnowledge(config: WorkspaceConfig, query: KnowledgeListQuery
       limit: query.limit,
       q: query.q,
     }),
+  })
+}
+
+export function getLLMSettings(config: WorkspaceConfig) {
+  return requestJSON<ApiResponse<LLMSettingsView>>(config, {
+    url: '/v1/admin/settings/llm',
+    method: 'GET',
+  })
+}
+
+export function saveLLMSettings(config: WorkspaceConfig, input: LLMSettingsInput) {
+  return requestJSON<ApiResponse<LLMSettingsView>>(config, {
+    url: '/v1/admin/settings/llm',
+    method: 'PUT',
+    data: input,
+  })
+}
+
+export function listLLMModels(config: WorkspaceConfig, input: LLMSettingsInput) {
+  return requestJSON<ApiResponse<LLMModelListData>>(config, {
+    url: '/v1/admin/settings/llm/models',
+    method: 'POST',
+    data: input,
   })
 }
 

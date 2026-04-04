@@ -86,6 +86,32 @@ func TestHandleSaveLLMSettingsPassesAPIKeyFlags(t *testing.T) {
 	}
 }
 
+func TestHandleSaveLLMSettingsPassesClearAPIKeyFlag(t *testing.T) {
+	service := &stubLLMSettingsService{
+		saved: domain.LLMSettingsView{
+			Provider:         domain.LLMProviderRulebased,
+			BaseURL:          "https://api.openai.com/v1",
+			Model:            "",
+			APIKeyConfigured: false,
+		},
+	}
+	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, AuthConfig{})
+
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPut, "/v1/admin/settings/llm", `{
+		"provider":"rulebased",
+		"base_url":"https://api.openai.com/v1",
+		"model":"",
+		"clear_api_key":true
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
+
+	if resp.StatusCode() != stdhttp.StatusOK {
+		t.Fatalf("expected status 200, got %d", resp.StatusCode())
+	}
+	if !service.lastInput.ClearAPIKey {
+		t.Fatal("expected clear_api_key to be forwarded")
+	}
+}
+
 func TestHandleListLLMModelsReturnsOptions(t *testing.T) {
 	handler := NewHandler(observability.NewLogger(), nil, nil, nil, &stubLLMSettingsService{
 		models: []domain.LLMModelOption{{ID: "gpt-4.1"}, {ID: "gpt-4o-mini"}},

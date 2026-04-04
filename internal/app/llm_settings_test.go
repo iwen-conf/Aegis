@@ -103,3 +103,49 @@ func TestLLMSettingsManagerListModelsUsesStoredAPIKey(t *testing.T) {
 		t.Fatalf("expected sorted models, got %#v", items)
 	}
 }
+
+func TestLLMSettingsManagerCanDisableExternalLLMAndClearAPIKey(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "llm-settings.json")
+	manager, err := NewLLMSettingsManager(context.Background(), Config{
+		LLMProvider:   domain.LLMProviderRulebased,
+		LLMTimeout:    5 * time.Second,
+		LLMConfigFile: configFile,
+	}, observability.NewLogger(), retriever.NewLibrary())
+	if err != nil {
+		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
+	}
+
+	if _, err := manager.Save(context.Background(), domain.LLMSettingsInput{
+		Provider: domain.LLMProviderOpenAICompatible,
+		BaseURL:  "https://example.com/v1",
+		APIKey:   "secret-key",
+		Model:    "gpt-test",
+	}); err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	view, err := manager.Save(context.Background(), domain.LLMSettingsInput{
+		Provider:    domain.LLMProviderRulebased,
+		BaseURL:     "https://example.com/v1",
+		Model:       "",
+		ClearAPIKey: true,
+	})
+	if err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	if view.Provider != domain.LLMProviderRulebased {
+		t.Fatalf("expected provider %q, got %q", domain.LLMProviderRulebased, view.Provider)
+	}
+	if view.APIKeyConfigured {
+		t.Fatal("expected API key to be cleared")
+	}
+
+	content, err := os.ReadFile(configFile)
+	if err != nil {
+		t.Fatalf("failed to read saved config file: %v", err)
+	}
+	if strings.Contains(string(content), "secret-key") {
+		t.Fatal("expected saved file to no longer include the API key")
+	}
+}

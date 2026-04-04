@@ -58,3 +58,7 @@ data/redis/
 data/qdrant/
 data/milvus/
 .arc/
+
+# Frontend browser test artifacts
+web/test-results/
+web/playwright-report/
