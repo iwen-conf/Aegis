@@ -79,11 +79,13 @@ func (s *TaskStore) List(_ context.Context, filter domain.ReviewListFilter) ([]d
 type CheckpointStore struct {
 	mu          sync.RWMutex
 	checkpoints map[string]*domain.ReviewCheckpoint
+	graphs      map[string][]byte
 }
 
 func NewCheckpointStore() *CheckpointStore {
 	return &CheckpointStore{
 		checkpoints: make(map[string]*domain.ReviewCheckpoint),
+		graphs:      make(map[string][]byte),
 	}
 }
 
@@ -105,10 +107,30 @@ func (s *CheckpointStore) Get(_ context.Context, checkpointID string) (*domain.R
 	return cloneCheckpoint(checkpoint), nil
 }
 
+func (s *CheckpointStore) GetGraph(_ context.Context, checkpointID string) ([]byte, bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	graph, ok := s.graphs[checkpointID]
+	if !ok {
+		return nil, false, nil
+	}
+	return append([]byte(nil), graph...), true, nil
+}
+
+func (s *CheckpointStore) SetGraph(_ context.Context, checkpointID string, checkpoint []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.graphs[checkpointID] = append([]byte(nil), checkpoint...)
+	return nil
+}
+
 func (s *CheckpointStore) Delete(_ context.Context, checkpointID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.checkpoints, checkpointID)
+	delete(s.graphs, checkpointID)
 	return nil
 }
 
@@ -149,6 +171,7 @@ func cloneCheckpoint(checkpoint *domain.ReviewCheckpoint) *domain.ReviewCheckpoi
 
 	cloned := *checkpoint
 	cloned.PendingQuestions = append([]string(nil), checkpoint.PendingQuestions...)
+	cloned.InterruptIDs = append([]string(nil), checkpoint.InterruptIDs...)
 	return &cloned
 }
 
@@ -165,6 +188,22 @@ func cloneStringMap(source map[string]string) map[string]string {
 }
 
 func matchesTaskFilter(task *domain.ContractReviewTask, filter domain.ReviewListFilter) bool {
+	if len(filter.ScopeIDs) > 0 {
+		if strings.TrimSpace(task.ScopeID) == "" {
+			return false
+		}
+
+		allowed := false
+		for _, scopeID := range filter.ScopeIDs {
+			if strings.TrimSpace(scopeID) == strings.TrimSpace(task.ScopeID) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return false
+		}
+	}
 	if filter.Status != "" && task.Status != filter.Status {
 		return false
 	}

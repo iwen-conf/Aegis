@@ -10,7 +10,7 @@ import (
 
 func TestBuildSpecialistReviewerDefaultsToRulebased(t *testing.T) {
 	store := retriever.NewLibrary()
-	reviewer, err := buildSpecialistReviewer(context.Background(), Config{}, observability.NewLogger(), store)
+	reviewer, err := buildSpecialistReviewer(context.Background(), Config{}, observability.NewLogger(), store, &stubPromptSettingsReader{})
 	if err != nil {
 		t.Fatalf("buildSpecialistReviewer returned error: %v", err)
 	}
@@ -23,7 +23,7 @@ func TestBuildSpecialistReviewerRequiresLLMConfig(t *testing.T) {
 	store := retriever.NewLibrary()
 	_, err := buildSpecialistReviewer(context.Background(), Config{
 		LLMProvider: "openai_compatible",
-	}, observability.NewLogger(), store)
+	}, observability.NewLogger(), store, &stubPromptSettingsReader{})
 	if err == nil {
 		t.Fatal("expected config error for openai_compatible reviewer without credentials")
 	}

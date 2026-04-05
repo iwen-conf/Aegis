@@ -20,6 +20,7 @@ type LLMSettingsManager struct {
 	mu         sync.RWMutex
 	logger     *observability.Logger
 	store      ports.KnowledgeStore
+	prompts    openaireviewer.PromptSettingsReader
 	timeout    time.Duration
 	configFile string
 	settings   domain.LLMSettings
@@ -33,7 +34,7 @@ type persistedLLMSettings struct {
 	Model    string `json:"model"`
 }
 
-func NewLLMSettingsManager(ctx context.Context, cfg Config, logger *observability.Logger, store ports.KnowledgeStore) (*LLMSettingsManager, error) {
+func NewLLMSettingsManager(ctx context.Context, cfg Config, logger *observability.Logger, store ports.KnowledgeStore, prompts openaireviewer.PromptSettingsReader) (*LLMSettingsManager, error) {
 	initialSettings := normalizeLLMSettings(domain.LLMSettings{
 		Provider: cfg.LLMProvider,
 		BaseURL:  cfg.LLMBaseURL,
@@ -47,7 +48,7 @@ func NewLLMSettingsManager(ctx context.Context, cfg Config, logger *observabilit
 		initialSettings = normalizeLLMSettings(persistedSettings)
 	}
 
-	reviewer, err := buildSpecialistReviewer(ctx, configWithLLMSettings(cfg, initialSettings), logger, store)
+	reviewer, err := buildSpecialistReviewer(ctx, configWithLLMSettings(cfg, initialSettings), logger, store, prompts)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +56,7 @@ func NewLLMSettingsManager(ctx context.Context, cfg Config, logger *observabilit
 	return &LLMSettingsManager{
 		logger:     logger,
 		store:      store,
+		prompts:    prompts,
 		timeout:    cfg.LLMTimeout,
 		configFile: cfg.LLMConfigFile,
 		settings:   initialSettings,
@@ -89,7 +91,7 @@ func (m *LLMSettingsManager) Save(ctx context.Context, input domain.LLMSettingsI
 	nextSettings := resolveLLMSettings(current, input)
 	reviewer, err := buildSpecialistReviewer(ctx, configWithLLMSettings(Config{
 		LLMTimeout: m.timeout,
-	}, nextSettings), m.logger, m.store)
+	}, nextSettings), m.logger, m.store, m.prompts)
 	if err != nil {
 		return domain.LLMSettingsView{}, err
 	}

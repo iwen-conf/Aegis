@@ -12,7 +12,7 @@ import (
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/ports"
 )
 
-func buildSpecialistReviewer(_ context.Context, cfg Config, logger *observability.Logger, store ports.KnowledgeStore) (ports.SpecialistReviewer, error) {
+func buildSpecialistReviewer(_ context.Context, cfg Config, logger *observability.Logger, store ports.KnowledgeStore, prompts openaireviewer.PromptSettingsReader) (ports.SpecialistReviewer, error) {
 	switch domain.NormalizeLLMProvider(cfg.LLMProvider) {
 	case domain.LLMProviderRulebased:
 		logger.Info("reviewer.specialist", "backend", "rulebased")
@@ -25,13 +25,22 @@ func buildSpecialistReviewer(_ context.Context, cfg Config, logger *observabilit
 			return nil, errors.New("启用外部模型前，请先选择模型。")
 		}
 
+		fallback := rulebasedmodel.NewReviewer(store, store)
 		reviewer := openaireviewer.NewReviewer(openaireviewer.Config{
-			BaseURL:    cfg.LLMBaseURL,
-			APIKey:     cfg.LLMAPIKey,
-			Model:      cfg.LLMModel,
-			Timeout:    cfg.LLMTimeout,
-			Clauses:    store,
-			Precedents: store,
+			BaseURL:                  cfg.LLMBaseURL,
+			APIKey:                   cfg.LLMAPIKey,
+			Model:                    cfg.LLMModel,
+			Timeout:                  cfg.LLMTimeout,
+			Clauses:                  store,
+			Precedents:               store,
+			Prompts:                  prompts,
+			Fallback:                 fallback,
+			RetryMaxAttempts:         cfg.LLMRetryMaxAttempts,
+			RetryBaseDelay:           cfg.LLMRetryBaseDelay,
+			RetryMaxDelay:            cfg.LLMRetryMaxDelay,
+			RequestsPerSecond:        cfg.LLMRequestsPerSecond,
+			ExternalReferenceBaseURL: cfg.ExternalReferenceBaseURL,
+			ExternalReferenceTimeout: cfg.ExternalReferenceTimeout,
 		})
 		logger.Info("reviewer.specialist", "backend", "openai_compatible", "model", cfg.LLMModel)
 		return reviewer, nil

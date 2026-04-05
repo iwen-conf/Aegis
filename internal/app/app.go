@@ -62,7 +62,17 @@ func New() (*Application, error) {
 		return nil, err
 	}
 
-	llmSettingsManager, err := NewLLMSettingsManager(context.Background(), cfg, logger, knowledgeStore)
+	promptSettingsManager, err := NewPromptSettingsManager(context.Background(), cfg)
+	if err != nil {
+		_ = closeRetriever()
+		_ = closeAlertDispatcher()
+		_ = closeCheckpointStore()
+		_ = closeIdempotencyStore()
+		_ = closeTaskStore()
+		return nil, err
+	}
+
+	llmSettingsManager, err := NewLLMSettingsManager(context.Background(), cfg, logger, knowledgeStore, promptSettingsManager)
 	if err != nil {
 		_ = closeRetriever()
 		_ = closeAlertDispatcher()
@@ -94,9 +104,17 @@ func New() (*Application, error) {
 	reviewService := service.NewReviewService(reviewEngine, taskStore, idempotencyStore, reportBuilder)
 	reviewRunner := adkrunner.NewReviewRunner(reviewService)
 	knowledgeService := service.NewKnowledgeService(knowledgeStore)
-	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, llmSettingsManager, httptransport.AuthConfig{
-		BearerToken: cfg.BearerToken,
-	})
+	authConfig, err := buildAuthConfig(cfg)
+	if err != nil {
+		_ = closeRetriever()
+		_ = closeAlertDispatcher()
+		_ = closeCheckpointStore()
+		_ = closeIdempotencyStore()
+		_ = closeTaskStore()
+		return nil, err
+	}
+
+	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, llmSettingsManager, promptSettingsManager, authConfig)
 
 	server := handler.Routes(
 		hertzserver.WithHostPorts(cfg.HTTPAddr),

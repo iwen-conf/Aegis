@@ -175,6 +175,11 @@ WHERE 1 = 1`
 		args = append(args, filter.RootTaskID)
 		index++
 	}
+	if len(filter.ScopeIDs) > 0 {
+		query += fmt.Sprintf(" AND payload->>'scope_id' = ANY($%d)", index)
+		args = append(args, filter.ScopeIDs)
+		index++
+	}
 	if filter.Query != "" {
 		query += fmt.Sprintf(" AND (payload->>'contract_name' ILIKE $%d OR task_id ILIKE $%d OR payload->'report'->>'summary' ILIKE $%d)", index, index, index)
 		args = append(args, "%"+filter.Query+"%")

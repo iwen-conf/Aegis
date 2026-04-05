@@ -21,7 +21,7 @@ func TestLLMSettingsManagerSavePersistsSettings(t *testing.T) {
 		LLMProvider:   domain.LLMProviderRulebased,
 		LLMTimeout:    5 * time.Second,
 		LLMConfigFile: configFile,
-	}, observability.NewLogger(), retriever.NewLibrary())
+	}, observability.NewLogger(), retriever.NewLibrary(), &stubPromptSettingsReader{})
 	if err != nil {
 		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestLLMSettingsManagerListModelsUsesStoredAPIKey(t *testing.T) {
 		LLMProvider:   domain.LLMProviderRulebased,
 		LLMTimeout:    5 * time.Second,
 		LLMConfigFile: filepath.Join(t.TempDir(), "llm-settings.json"),
-	}, observability.NewLogger(), retriever.NewLibrary())
+	}, observability.NewLogger(), retriever.NewLibrary(), &stubPromptSettingsReader{})
 	if err != nil {
 		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestLLMSettingsManagerCanDisableExternalLLMAndClearAPIKey(t *testing.T) {
 		LLMProvider:   domain.LLMProviderRulebased,
 		LLMTimeout:    5 * time.Second,
 		LLMConfigFile: configFile,
-	}, observability.NewLogger(), retriever.NewLibrary())
+	}, observability.NewLogger(), retriever.NewLibrary(), &stubPromptSettingsReader{})
 	if err != nil {
 		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
 	}

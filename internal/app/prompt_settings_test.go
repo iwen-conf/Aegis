@@ -1,0 +1,120 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
+)
+
+func TestPromptSettingsManagerLoadsDefaultsAndPersistsOverrides(t *testing.T) {
+	tempDir := t.TempDir()
+	defaultsFile := filepath.Join(tempDir, "default-prompts.json")
+	runtimeFile := filepath.Join(tempDir, "runtime-prompts.json")
+
+	if err := os.WriteFile(defaultsFile, []byte(`{
+		"profiles":[
+			{"agent":"legal","label":"法务专家","system_prompt":"legal","review_instructions":"review legal","tool_requirements":"tools"},
+			{"agent":"finance","label":"财务专家","system_prompt":"finance","review_instructions":"review finance","tool_requirements":"tools"},
+			{"agent":"business","label":"商务专家","system_prompt":"business","review_instructions":"review business","tool_requirements":"tools"}
+		]
+	}`), 0o644); err != nil {
+		t.Fatalf("failed to write defaults file: %v", err)
+	}
+
+	manager, err := NewPromptSettingsManager(context.Background(), Config{
+		PromptDefaultsFile: defaultsFile,
+		PromptConfigFile:   runtimeFile,
+	})
+	if err != nil {
+		t.Fatalf("NewPromptSettingsManager returned error: %v", err)
+	}
+
+	current, err := manager.Current(context.Background())
+	if err != nil {
+		t.Fatalf("Current returned error: %v", err)
+	}
+	if len(current.Profiles) != 3 {
+		t.Fatalf("expected 3 prompt profiles, got %d", len(current.Profiles))
+	}
+
+	saved, err := manager.Save(context.Background(), domain.PromptSettingsInput{
+		Profiles: []domain.PromptProfile{
+			{
+				Agent:              domain.SpecialistAgentLegal,
+				Label:              "法务专家",
+				SystemPrompt:       "新的法务口径",
+				ReviewInstructions: "新的法务审查要求",
+				ToolRequirements:   "优先查内部依据",
+			},
+			{
+				Agent:              domain.SpecialistAgentFinance,
+				Label:              "财务专家",
+				SystemPrompt:       "新的财务口径",
+				ReviewInstructions: "新的财务审查要求",
+				ToolRequirements:   "优先查内部依据",
+			},
+			{
+				Agent:              domain.SpecialistAgentBiz,
+				Label:              "商务专家",
+				SystemPrompt:       "新的商务口径",
+				ReviewInstructions: "新的商务审查要求",
+				ToolRequirements:   "优先查内部依据",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+	if saved.UpdatedAt.IsZero() {
+		t.Fatal("expected updated_at to be set")
+	}
+
+	content, err := os.ReadFile(runtimeFile)
+	if err != nil {
+		t.Fatalf("failed to read runtime prompt file: %v", err)
+	}
+	if !strings.Contains(string(content), "新的法务口径") {
+		t.Fatal("expected runtime file to persist saved prompt content")
+	}
+}
+
+func TestPromptSettingsManagerRejectsMissingRequiredAgent(t *testing.T) {
+	tempDir := t.TempDir()
+	defaultsFile := filepath.Join(tempDir, "default-prompts.json")
+	if err := os.WriteFile(defaultsFile, []byte(`{
+		"profiles":[
+			{"agent":"legal","label":"法务专家","system_prompt":"legal","review_instructions":"review legal","tool_requirements":"tools"},
+			{"agent":"finance","label":"财务专家","system_prompt":"finance","review_instructions":"review finance","tool_requirements":"tools"},
+			{"agent":"business","label":"商务专家","system_prompt":"business","review_instructions":"review business","tool_requirements":"tools"}
+		]
+	}`), 0o644); err != nil {
+		t.Fatalf("failed to write defaults file: %v", err)
+	}
+
+	manager, err := NewPromptSettingsManager(context.Background(), Config{
+		PromptDefaultsFile: defaultsFile,
+		PromptConfigFile:   filepath.Join(tempDir, "runtime-prompts.json"),
+	})
+	if err != nil {
+		t.Fatalf("NewPromptSettingsManager returned error: %v", err)
+	}
+
+	_, err = manager.Save(context.Background(), domain.PromptSettingsInput{
+		Profiles: []domain.PromptProfile{
+			{
+				Agent:              domain.SpecialistAgentLegal,
+				Label:              "法务专家",
+				SystemPrompt:       "新的法务口径",
+				ReviewInstructions: "新的法务审查要求",
+				ToolRequirements:   "优先查内部依据",
+			},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected validation error for missing expert profiles")
+	}
+}
