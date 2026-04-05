@@ -674,3 +674,20 @@
 - Lowered the Element Plus global radius tokens and reduced the remaining page-level hard-coded rounded classes across cards, panels, alerts, version items, upload areas, and helper surfaces.
 - Kept the current layout and spacing system intact while moving the interface away from the previous extra-rounded look.
 - Rebuilt the frontend and restarted the managed local frontend session on `127.0.0.1:5173`.
+
+## Contract Sample Test Plan
+
+- [x] Create a customer-ready contract test document with intentionally embedded legal, finance, business, and ambiguity risks that the current Aegis rules should detect.
+- [x] Render and inspect the generated `.docx` so the deliverable is readable and suitable for direct upload testing.
+- [x] Run the local Aegis service, upload the contract document through the review API, and export the generated report.
+- [x] Compare expected risks with actual findings, then write a concise analysis of detections, gaps, and improvement suggestions.
+- [x] Re-run the minimum verification path and record the final artifact locations for handoff.
+
+## Contract Sample Test Review
+
+- Created `output/doc/aegis-contract-risk-sample.docx` as a realistic software development contract sample with eight intentionally embedded risk points.
+- Rendered the document through LibreOffice and inspected the generated PNG pages under `tmp/docs/aegis-contract-risk-sample/` to confirm readable layout.
+- Started Aegis locally on `:18082` to avoid the existing process already bound to `:8080`, then uploaded the DOCX through `POST /v1/reviews`.
+- Verified the task entered `awaiting_human_review` with `resume_action=submit_human_review` and exported both JSON and Markdown reports.
+- Saved final deliverables to `output/doc/aegis-contract-risk-sample-review-report.json`, `output/doc/aegis-contract-risk-sample-review-report.md`, and `output/doc/aegis-contract-risk-sample-analysis.md`.
+- Confirmed the sample triggered all eight expected findings and documented the main product gaps: coarse evidence attachment, brittle lexical matching, internal status values in exports, and missing clause-level positioning.
