@@ -85,3 +85,4 @@ make compose-up
 - 任务对象带 `version`，存储层已启用乐观并发保护。
 - 审查任务支持 `rerun` 创建新版本，并可按 `root_task_id` 查看版本链。
 - 单任务类响应会同时返回 `data` 和顶层 `runtime`；列表、版本链、人工复核队列和后台总览中的摘要项也带 `runtime` 快照。
+- 如果你要接入 `https://api-cliproxyapi.ezer.heiyu.space/v1` 上的 `gpt-5.4`，建议把 `AEGIS_LLM_TIMEOUT` 提高到 `120s`；这组配置已验证通过文本提交、文件上传、人工复核和新版本创建。
