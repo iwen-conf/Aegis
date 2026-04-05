@@ -40,11 +40,11 @@ func (s *CheckpointStore) Save(ctx context.Context, checkpoint *domain.ReviewChe
 	if err != nil {
 		return err
 	}
-	return s.client.Set(ctx, redisKey(checkpoint.CheckpointID), payload, s.ttl).Err()
+	return s.client.Set(ctx, metadataRedisKey(checkpoint.CheckpointID), payload, s.ttl).Err()
 }
 
 func (s *CheckpointStore) Get(ctx context.Context, checkpointID string) (*domain.ReviewCheckpoint, error) {
-	payload, err := s.client.Get(ctx, redisKey(checkpointID)).Bytes()
+	payload, err := s.client.Get(ctx, metadataRedisKey(checkpointID)).Bytes()
 	if err != nil {
 		if errors.Is(err, goredis.Nil) {
 			return nil, domain.ErrCheckpointNotFound
@@ -54,16 +54,35 @@ func (s *CheckpointStore) Get(ctx context.Context, checkpointID string) (*domain
 	return unmarshalCheckpoint(payload)
 }
 
+func (s *CheckpointStore) GetGraph(ctx context.Context, checkpointID string) ([]byte, bool, error) {
+	payload, err := s.client.Get(ctx, graphRedisKey(checkpointID)).Bytes()
+	if err != nil {
+		if errors.Is(err, goredis.Nil) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return payload, true, nil
+}
+
+func (s *CheckpointStore) SetGraph(ctx context.Context, checkpointID string, checkpoint []byte) error {
+	return s.client.Set(ctx, graphRedisKey(checkpointID), checkpoint, s.ttl).Err()
+}
+
 func (s *CheckpointStore) Delete(ctx context.Context, checkpointID string) error {
-	return s.client.Del(ctx, redisKey(checkpointID)).Err()
+	return s.client.Del(ctx, metadataRedisKey(checkpointID), graphRedisKey(checkpointID)).Err()
 }
 
 func (s *CheckpointStore) Close() error {
 	return s.client.Close()
 }
 
-func redisKey(checkpointID string) string {
-	return fmt.Sprintf("aegis:checkpoint:%s", checkpointID)
+func metadataRedisKey(checkpointID string) string {
+	return fmt.Sprintf("aegis:checkpoint:meta:%s", checkpointID)
+}
+
+func graphRedisKey(checkpointID string) string {
+	return fmt.Sprintf("aegis:checkpoint:graph:%s", checkpointID)
 }
 
 func marshalCheckpoint(checkpoint *domain.ReviewCheckpoint) ([]byte, error) {

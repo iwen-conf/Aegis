@@ -18,6 +18,7 @@ func TestPrepareReviewResumeNormalizesDecision(t *testing.T) {
 		CheckpointID: task.CheckpointID,
 		TaskID:       task.TaskID,
 		CurrentStage: domain.StageHumanReview,
+		InterruptIDs: []string{"interrupt-1"},
 	}
 
 	input, err := PrepareReviewResume(task, checkpoint, domain.HumanReviewDecision{
@@ -40,6 +41,16 @@ func TestPrepareReviewResumeNormalizesDecision(t *testing.T) {
 	if input.Checkpoint.TaskID != task.TaskID {
 		t.Fatalf("expected checkpoint task id %s, got %s", task.TaskID, input.Checkpoint.TaskID)
 	}
+	if len(input.Interrupts) != 1 || input.Interrupts[0] != "interrupt-1" {
+		t.Fatalf("expected interrupt ids to be preserved, got %#v", input.Interrupts)
+	}
+	targets := input.ResumeTargets()
+	if len(targets) != 1 {
+		t.Fatalf("expected one resume target, got %d", len(targets))
+	}
+	if _, ok := targets["interrupt-1"]; !ok {
+		t.Fatalf("expected interrupt-1 to be a resume target, got %#v", targets)
+	}
 }
 
 func TestPrepareReviewResumeRejectsInvalidCheckpoint(t *testing.T) {
@@ -52,6 +63,7 @@ func TestPrepareReviewResumeRejectsInvalidCheckpoint(t *testing.T) {
 		CheckpointID: "invalid",
 		TaskID:       task.TaskID,
 		CurrentStage: domain.StageHumanReview,
+		InterruptIDs: []string{"interrupt-1"},
 	}
 
 	_, err := PrepareReviewResume(task, checkpoint, domain.HumanReviewDecision{})
@@ -70,6 +82,7 @@ func TestPrepareReviewResumeRejectsCheckpointMismatch(t *testing.T) {
 		CheckpointID: adkcheckpoint.BuildReviewID("review_other", 1, domain.StageHumanReview),
 		TaskID:       "review_other",
 		CurrentStage: domain.StageHumanReview,
+		InterruptIDs: []string{"interrupt-1"},
 	}
 
 	_, err := PrepareReviewResume(task, checkpoint, domain.HumanReviewDecision{})

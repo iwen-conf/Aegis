@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 
@@ -26,6 +27,16 @@ type Engine struct {
 	taskStore       ports.TaskStore
 	checkpointStore ports.CheckpointStore
 	graph           compose.Runnable[map[string]any, map[string]any]
+}
+
+type humanReviewState struct {
+	CheckpointID string
+	Task         *domain.ContractReviewTask
+}
+
+type humanReviewInterruptInfo struct {
+	TaskID           string
+	PendingQuestions []string
 }
 
 func NewEngine(
@@ -59,12 +70,17 @@ func NewEngine(
 func (e *Engine) Execute(ctx context.Context, task *domain.ContractReviewTask, sourceName string, content []byte) error {
 	task.Status = domain.TaskStatusPending
 	task.CurrentStage = domain.StageIngest
+	task.CheckpointID = adkcheckpoint.ReviewID(task, domain.StageHumanReview)
 	task.UpdatedAt = time.Now()
 
-	output, err := e.graph.Invoke(ctx, workflowmapping.StartPayload(task, sourceName, content))
+	output, err := e.graph.Invoke(ctx, workflowmapping.StartPayload(task, sourceName, content), compose.WithCheckPointID(task.CheckpointID))
 	if err != nil {
+		if interruptInfo, ok := compose.ExtractInterruptInfo(err); ok {
+			return e.persistInterruptedTask(ctx, task, interruptInfo)
+		}
 		task.Status = domain.TaskStatusFailed
 		task.LastError = err.Error()
+		task.CheckpointID = ""
 		task.UpdatedAt = time.Now()
 		_ = e.taskStore.Save(ctx, task)
 		return err
@@ -74,8 +90,15 @@ func (e *Engine) Execute(ctx context.Context, task *domain.ContractReviewTask, s
 	if err != nil {
 		task.Status = domain.TaskStatusFailed
 		task.LastError = err.Error()
+		task.CheckpointID = ""
 		task.UpdatedAt = time.Now()
 		_ = e.taskStore.Save(ctx, task)
+		return err
+	}
+
+	updatedTask.Version = task.Version
+	updatedTask.CheckpointID = ""
+	if err := e.checkpointStore.Delete(ctx, task.CheckpointID); err != nil {
 		return err
 	}
 
@@ -101,40 +124,28 @@ func (e *Engine) Resume(ctx context.Context, task *domain.ContractReviewTask, de
 		return err
 	}
 
-	task.HumanDecision = &resumeInput.Decision
-	task.Status = domain.TaskStatusCompleted
-	task.CurrentStage = domain.StageReport
-	task.NeedsHumanReview = false
-	task.AddEvent(domain.TaskEventHumanReviewCompleted, domain.StageHumanReview, "人工复核已完成。", map[string]string{
-		"action":   resumeInput.Decision.Action,
-		"reviewer": resumeInput.Decision.Reviewer,
-	})
-
-	if resumeInput.Decision.Action == "rejected" || resumeInput.Decision.Action == "needs_changes" {
-		task.RiskItems = append(task.RiskItems, domain.RiskItem{
-			ID:             newToken("human"),
-			RiskLevel:      domain.RiskLevelHigh,
-			Title:          "人工复核要求调整",
-			Description:    fmt.Sprintf("人工复核意见为：%s。", resumeInput.Decision.Notes),
-			Recommendation: "请根据人工复核意见调整条款后，再重新发起审查。",
-			SourceAgent:    domain.SpecialistAgentHuman,
-			CreatedAt:      time.Now(),
-		})
+	resumeCtx := compose.BatchResumeWithData(ctx, resumeInput.ResumeTargets())
+	output, err := e.graph.Invoke(resumeCtx, nil, compose.WithCheckPointID(task.CheckpointID))
+	if err != nil {
+		if interruptInfo, ok := compose.ExtractInterruptInfo(err); ok {
+			if persistErr := e.persistInterruptedTask(ctx, task, interruptInfo); persistErr != nil {
+				return persistErr
+			}
+		}
+		return err
 	}
 
-	report, err := e.reporter.Build(ctx, task)
+	updatedTask, err := workflowmapping.Task(output)
 	if err != nil {
 		return err
 	}
-	task.Report = report
-	task.UpdatedAt = time.Now()
 
+	updatedTask.Version = task.Version
+	updatedTask.CheckpointID = ""
 	if err := e.checkpointStore.Delete(ctx, task.CheckpointID); err != nil {
 		return err
 	}
-	task.CheckpointID = ""
-
-	return e.taskStore.Save(ctx, task)
+	return e.taskStore.Save(ctx, updatedTask)
 }
 
 func (e *Engine) buildGraph(ctx context.Context) (compose.Runnable[map[string]any, map[string]any], error) {
@@ -175,8 +186,8 @@ func (e *Engine) buildGraph(ctx context.Context) (compose.Runnable[map[string]an
 		{"legal", "aggregate"},
 		{"finance", "aggregate"},
 		{"business", "aggregate"},
+		{"notify", "report"},
 		{"report", compose.END},
-		{"notify", compose.END},
 	} {
 		if err := graph.AddEdge(edge[0], edge[1]); err != nil {
 			return nil, err
@@ -192,7 +203,12 @@ func (e *Engine) buildGraph(ctx context.Context) (compose.Runnable[map[string]an
 		return nil, err
 	}
 
-	return graph.Compile(ctx, compose.WithNodeTriggerMode(compose.AllPredecessor))
+	return graph.Compile(
+		ctx,
+		compose.WithNodeTriggerMode(compose.AllPredecessor),
+		compose.WithCheckPointStore(&composeCheckpointStore{store: e.checkpointStore}),
+		compose.WithGraphName("aegis_review"),
+	)
 }
 
 func (e *Engine) parseNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
@@ -287,10 +303,14 @@ func (e *Engine) aggregateNode(_ context.Context, payload map[string]any) (map[s
 		task.AddEvent(domain.TaskEventSpecialistCompleted, domain.StageSpecialist, "专家审查已完成。", map[string]string{
 			"agent":      string(finding.Agent),
 			"risk_items": fmt.Sprintf("%d", len(finding.RiskItems)),
+			"degraded":   fmt.Sprintf("%t", finding.Degraded),
 		})
+		if finding.Degraded {
+			task.PendingQuestions = append(task.PendingQuestions, finding.DegradationReason)
+		}
 	}
 
-	task.NeedsHumanReview = task.NeedsHumanReview || requiresHumanReview(task.RiskItems)
+	task.NeedsHumanReview = task.NeedsHumanReview || requiresHumanReview(task.RiskItems) || hasDegradedFinding(findings)
 	task.AddEvent(domain.TaskEventAggregateCompleted, domain.StageAggregate, "聚合与仲裁完成。", map[string]string{
 		"needs_human_review": fmt.Sprintf("%t", task.NeedsHumanReview),
 		"risk_items":         fmt.Sprintf("%d", len(task.RiskItems)),
@@ -300,6 +320,29 @@ func (e *Engine) aggregateNode(_ context.Context, payload map[string]any) (map[s
 }
 
 func (e *Engine) notifyNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
+	if wasInterrupted, hasState, state := compose.GetInterruptState[*humanReviewState](ctx); wasInterrupted {
+		if !hasState || state == nil {
+			state = &humanReviewState{}
+		}
+		task := state.Task
+		if task == nil {
+			return nil, domain.ErrCheckpointInvalid
+		}
+
+		task.CurrentStage = domain.StageHumanReview
+		isResumeFlow, hasData, decision := compose.GetResumeContext[domain.HumanReviewDecision](ctx)
+		if !isResumeFlow {
+			return nil, compose.StatefulInterrupt(ctx, buildHumanReviewInterruptInfo(task), state)
+		}
+		if !hasData {
+			decision = domain.HumanReviewDecision{}
+		}
+
+		applyHumanDecision(task, normalizeHumanDecision(decision))
+		task.UpdatedAt = time.Now()
+		return workflowmapping.TaskPayload(task), nil
+	}
+
 	task, err := workflowmapping.Task(payload)
 	if err != nil {
 		return nil, err
@@ -307,16 +350,11 @@ func (e *Engine) notifyNode(ctx context.Context, payload map[string]any) (map[st
 
 	task.CurrentStage = domain.StageHumanReview
 	task.Status = domain.TaskStatusAwaitingHumanReview
-	task.CheckpointID = adkcheckpoint.ReviewID(task, domain.StageHumanReview)
-
-	checkpoint := &domain.ReviewCheckpoint{
-		CheckpointID:     task.CheckpointID,
-		TaskID:           task.TaskID,
-		CurrentStage:     task.CurrentStage,
-		PendingQuestions: append([]string(nil), task.PendingQuestions...),
-		CreatedAt:        time.Now(),
+	if task.CheckpointID == "" {
+		task.CheckpointID = adkcheckpoint.ReviewID(task, domain.StageHumanReview)
 	}
-	if err := e.checkpointStore.Save(ctx, checkpoint); err != nil {
+
+	if err := e.buildReportSnapshot(ctx, task); err != nil {
 		return nil, err
 	}
 
@@ -329,14 +367,16 @@ func (e *Engine) notifyNode(ctx context.Context, payload map[string]any) (map[st
 	task.AddEvent(domain.TaskEventHumanReviewQueued, domain.StageHumanReview, "任务已进入人工复核队列。", map[string]string{
 		"checkpoint_id": task.CheckpointID,
 	})
-
-	if _, err := e.finalizeReport(ctx, task); err != nil {
-		return nil, err
-	}
-	task.CurrentStage = domain.StageHumanReview
 	task.UpdatedAt = time.Now()
 
-	return workflowmapping.TaskPayload(task), nil
+	return nil, compose.StatefulInterrupt(
+		ctx,
+		buildHumanReviewInterruptInfo(task),
+		&humanReviewState{
+			CheckpointID: task.CheckpointID,
+			Task:         cloneTaskForSpecialist(task),
+		},
+	)
 }
 
 func (e *Engine) reportNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
@@ -352,30 +392,139 @@ func (e *Engine) reportNode(ctx context.Context, payload map[string]any) (map[st
 	return workflowmapping.TaskPayload(task), nil
 }
 
-func (e *Engine) finalizeReport(ctx context.Context, task *domain.ContractReviewTask) (*domain.ContractReviewTask, error) {
-	task.CurrentStage = domain.StageReport
+func (e *Engine) buildReportSnapshot(ctx context.Context, task *domain.ContractReviewTask) error {
 	report, err := e.reporter.Build(ctx, task)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	task.Report = report
+	return nil
+}
+
+func (e *Engine) finalizeReport(ctx context.Context, task *domain.ContractReviewTask) (*domain.ContractReviewTask, error) {
+	task.CurrentStage = domain.StageReport
+	if err := e.buildReportSnapshot(ctx, task); err != nil {
+		return nil, err
+	}
+
 	if !task.NeedsHumanReview {
 		task.Status = domain.TaskStatusCompleted
 	}
 	task.AddEvent(domain.TaskEventReportGenerated, domain.StageReport, "审查报告已生成。", map[string]string{
 		"status":       string(task.Status),
-		"high_count":   fmt.Sprintf("%d", report.Counts.High),
-		"medium_count": fmt.Sprintf("%d", report.Counts.Medium),
-		"low_count":    fmt.Sprintf("%d", report.Counts.Low),
+		"high_count":   fmt.Sprintf("%d", task.Report.Counts.High),
+		"medium_count": fmt.Sprintf("%d", task.Report.Counts.Medium),
+		"low_count":    fmt.Sprintf("%d", task.Report.Counts.Low),
 	})
 	task.UpdatedAt = time.Now()
 	return task, nil
 }
 
+func (e *Engine) persistInterruptedTask(ctx context.Context, task *domain.ContractReviewTask, interruptInfo *compose.InterruptInfo) error {
+	checkpoint := &domain.ReviewCheckpoint{
+		CheckpointID:     task.CheckpointID,
+		TaskID:           task.TaskID,
+		CurrentStage:     task.CurrentStage,
+		PendingQuestions: append([]string(nil), task.PendingQuestions...),
+		InterruptIDs:     interruptIDsFromInfo(interruptInfo),
+		CreatedAt:        time.Now(),
+	}
+	if err := e.checkpointStore.Save(ctx, checkpoint); err != nil {
+		return err
+	}
+
+	task.UpdatedAt = time.Now()
+	return e.taskStore.Save(ctx, task)
+}
+
+func buildHumanReviewInterruptInfo(task *domain.ContractReviewTask) *humanReviewInterruptInfo {
+	return &humanReviewInterruptInfo{
+		TaskID:           task.TaskID,
+		PendingQuestions: append([]string(nil), task.PendingQuestions...),
+	}
+}
+
+func interruptIDsFromInfo(info *compose.InterruptInfo) []string {
+	if info == nil || len(info.InterruptContexts) == 0 {
+		return nil
+	}
+
+	ids := make([]string, 0, len(info.InterruptContexts))
+	for _, interruptContext := range info.InterruptContexts {
+		if interruptContext == nil || interruptContext.ID == "" {
+			continue
+		}
+		ids = append(ids, interruptContext.ID)
+	}
+	return ids
+}
+
+func applyHumanDecision(task *domain.ContractReviewTask, decision domain.HumanReviewDecision) {
+	task.HumanDecision = &decision
+	task.Status = domain.TaskStatusPending
+	task.NeedsHumanReview = false
+	task.LastError = ""
+	task.AddEvent(domain.TaskEventHumanReviewCompleted, domain.StageHumanReview, "人工复核已完成。", map[string]string{
+		"action":   decision.Action,
+		"reviewer": decision.Reviewer,
+	})
+
+	if decision.Action == "rejected" || decision.Action == "needs_changes" {
+		task.RiskItems = append(task.RiskItems, domain.RiskItem{
+			ID:             newToken("human"),
+			RiskLevel:      domain.RiskLevelHigh,
+			Title:          "人工复核要求调整",
+			Description:    fmt.Sprintf("人工复核意见为：%s。", decision.Notes),
+			Recommendation: "请根据人工复核意见调整条款后，再重新发起审查。",
+			SourceAgent:    domain.SpecialistAgentHuman,
+			CreatedAt:      time.Now(),
+		})
+	}
+}
+
+func normalizeHumanDecision(decision domain.HumanReviewDecision) domain.HumanReviewDecision {
+	normalized := decision
+	normalized.Action = adkresume.NormalizeAction(decision.Action)
+	if normalized.Reviewer == "" {
+		normalized.Reviewer = "人工复核"
+	}
+	if normalized.DecidedAt.IsZero() {
+		normalized.DecidedAt = time.Now()
+	}
+	return normalized
+}
+
+type composeCheckpointStore struct {
+	store ports.CheckpointStore
+}
+
+func (s *composeCheckpointStore) Get(ctx context.Context, checkpointID string) ([]byte, bool, error) {
+	if s == nil || s.store == nil {
+		return nil, false, nil
+	}
+	return s.store.GetGraph(ctx, checkpointID)
+}
+
+func (s *composeCheckpointStore) Set(ctx context.Context, checkpointID string, checkpoint []byte) error {
+	if s == nil || s.store == nil {
+		return errors.New("checkpoint store is not configured")
+	}
+	return s.store.SetGraph(ctx, checkpointID, checkpoint)
+}
+
 func requiresHumanReview(items []domain.RiskItem) bool {
 	for _, item := range items {
 		if item.RiskLevel == domain.RiskLevelHigh {
+			return true
+		}
+	}
+	return false
+}
+
+func hasDegradedFinding(findings []domain.SpecialistFinding) bool {
+	for _, finding := range findings {
+		if finding.Degraded {
 			return true
 		}
 	}

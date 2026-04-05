@@ -57,6 +57,8 @@ type TaskStore interface {
 type CheckpointStore interface {
 	Save(ctx context.Context, checkpoint *domain.ReviewCheckpoint) error
 	Get(ctx context.Context, checkpointID string) (*domain.ReviewCheckpoint, error)
+	GetGraph(ctx context.Context, checkpointID string) ([]byte, bool, error)
+	SetGraph(ctx context.Context, checkpointID string, checkpoint []byte) error
 	Delete(ctx context.Context, checkpointID string) error
 }
 

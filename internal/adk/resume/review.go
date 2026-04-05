@@ -10,6 +10,7 @@ import (
 
 type ReviewResumeInput struct {
 	Checkpoint adkcheckpoint.ReviewCheckpointRef
+	Interrupts []string
 	Decision   domain.HumanReviewDecision
 }
 
@@ -40,6 +41,9 @@ func PrepareReviewResume(task *domain.ContractReviewTask, checkpoint *domain.Rev
 	if checkpointRef.Stage != domain.StageHumanReview || checkpoint.CurrentStage != domain.StageHumanReview {
 		return ReviewResumeInput{}, domain.ErrCheckpointMismatch
 	}
+	if len(checkpoint.InterruptIDs) == 0 {
+		return ReviewResumeInput{}, domain.ErrCheckpointInvalid
+	}
 
 	normalized := decision
 	normalized.Action = NormalizeAction(decision.Action)
@@ -54,8 +58,20 @@ func PrepareReviewResume(task *domain.ContractReviewTask, checkpoint *domain.Rev
 
 	return ReviewResumeInput{
 		Checkpoint: checkpointRef,
+		Interrupts: append([]string(nil), checkpoint.InterruptIDs...),
 		Decision:   normalized,
 	}, nil
+}
+
+func (i ReviewResumeInput) ResumeTargets() map[string]any {
+	targets := make(map[string]any, len(i.Interrupts))
+	for _, interruptID := range i.Interrupts {
+		if strings.TrimSpace(interruptID) == "" {
+			continue
+		}
+		targets[interruptID] = i.Decision
+	}
+	return targets
 }
 
 func NormalizeAction(action string) string {

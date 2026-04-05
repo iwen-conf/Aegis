@@ -17,6 +17,9 @@ var (
 	ErrTaskVersionConflict  = errors.New("review task version conflict")
 	ErrTaskAlreadyFinalized = errors.New("review task already finalized")
 	ErrRerunBlocked         = errors.New("review task rerun blocked")
+	ErrAccessDenied         = errors.New("review access denied")
+	ErrScopeSelectionNeeded = errors.New("review scope selection required")
+	ErrScopeNotAllowed      = errors.New("review scope not allowed")
 )
 
 type ContractType string
@@ -169,9 +172,11 @@ type RiskItem struct {
 }
 
 type SpecialistFinding struct {
-	Agent     SpecialistAgent `json:"agent"`
-	Summary   string          `json:"summary"`
-	RiskItems []RiskItem      `json:"risk_items"`
+	Agent             SpecialistAgent `json:"agent"`
+	Summary           string          `json:"summary"`
+	RiskItems         []RiskItem      `json:"risk_items"`
+	Degraded          bool            `json:"degraded,omitempty"`
+	DegradationReason string          `json:"degradation_reason,omitempty"`
 }
 
 type HumanReviewDecision struct {
@@ -243,6 +248,7 @@ type ReviewListFilter struct {
 	Status       TaskStatus   `json:"status"`
 	ContractType ContractType `json:"contract_type"`
 	RootTaskID   string       `json:"root_task_id"`
+	ScopeIDs     []string     `json:"scope_ids,omitempty"`
 	Query        string       `json:"query"`
 	Limit        int          `json:"limit"`
 }
@@ -251,6 +257,7 @@ type ReviewTaskSummary struct {
 	TaskID           string             `json:"task_id"`
 	RootTaskID       string             `json:"root_task_id"`
 	ParentTaskID     string             `json:"parent_task_id,omitempty"`
+	ScopeID          string             `json:"scope_id,omitempty"`
 	Revision         int                `json:"revision"`
 	Version          int64              `json:"version"`
 	ContractName     string             `json:"contract_name"`
@@ -312,6 +319,8 @@ type ContractReviewTask struct {
 	TaskID           string               `json:"task_id"`
 	RootTaskID       string               `json:"root_task_id"`
 	ParentTaskID     string               `json:"parent_task_id,omitempty"`
+	ScopeID          string               `json:"scope_id,omitempty"`
+	CreatedBy        string               `json:"created_by,omitempty"`
 	Revision         int                  `json:"revision"`
 	Version          int64                `json:"version"`
 	CheckpointID     string               `json:"checkpoint_id,omitempty"`
@@ -341,6 +350,7 @@ func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 		TaskID:           t.TaskID,
 		RootTaskID:       t.RootTaskID,
 		ParentTaskID:     t.ParentTaskID,
+		ScopeID:          t.ScopeID,
 		Revision:         t.Revision,
 		Version:          t.Version,
 		ContractName:     t.ContractName,
@@ -416,6 +426,8 @@ type CreateReviewRequest struct {
 	ContractName   string       `json:"contract_name"`
 	ContractType   ContractType `json:"contract_type"`
 	Content        string       `json:"content"`
+	ScopeID        string       `json:"scope_id,omitempty"`
+	CreatedBy      string       `json:"created_by,omitempty"`
 	FileName       string       `json:"file_name,omitempty"`
 	FileData       []byte       `json:"-"`
 	IdempotencyKey string       `json:"idempotency_key,omitempty"`
