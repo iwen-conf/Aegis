@@ -38,6 +38,8 @@ const contractName = ref('')
 const contractType = ref<ContractType>('software_development_agreement')
 const content = ref('')
 const selectedFile = ref<File | null>(null)
+const MAX_REVIEW_UPLOAD_FILE_BYTES = 15 * 1024 * 1024
+const MAX_REVIEW_UPLOAD_FILE_LABEL = '15 MB'
 const contractTypeOptions = [
   { label: '软件开发合同', value: 'software_development_agreement' },
   { label: '保密协议', value: 'nda' },
@@ -45,6 +47,8 @@ const contractTypeOptions = [
 ] satisfies Array<{ label: string; value: ContractType }>
 
 function handleSubmit() {
+  const currentFile = selectedFile.value
+
   if (!contractName.value.trim()) {
     notifyWarning('请先填写合同名称。')
     return
@@ -52,11 +56,6 @@ function handleSubmit() {
 
   if (mode.value === 'text' && !content.value.trim()) {
     notifyWarning('请补充合同正文后再提交。')
-    return
-  }
-
-  if (mode.value === 'file' && !selectedFile.value) {
-    notifyWarning('请选择要提交的合同文件。')
     return
   }
 
@@ -70,11 +69,20 @@ function handleSubmit() {
     return
   }
 
+  if (!currentFile) {
+    notifyWarning('请选择要提交的合同文件。')
+    return
+  }
+  if (currentFile.size > MAX_REVIEW_UPLOAD_FILE_BYTES) {
+    notifyWarning(`单个合同文件不能超过 ${MAX_REVIEW_UPLOAD_FILE_LABEL}，请压缩或拆分后再提交。`)
+    return
+  }
+
   emit('submit', {
     mode: 'file',
     contract_name: contractName.value.trim(),
     contract_type: contractType.value,
-    file: selectedFile.value as File,
+    file: currentFile as File,
   })
 }
 
@@ -87,7 +95,18 @@ function reset() {
 }
 
 function handleFileSelection(file: { raw?: File }) {
-  selectedFile.value = file.raw ?? null
+  const nextFile = file.raw ?? null
+  if (!nextFile) {
+    selectedFile.value = null
+    return
+  }
+  if (nextFile.size > MAX_REVIEW_UPLOAD_FILE_BYTES) {
+    selectedFile.value = null
+    notifyWarning(`单个合同文件不能超过 ${MAX_REVIEW_UPLOAD_FILE_LABEL}，请重新选择。`)
+    return
+  }
+
+  selectedFile.value = nextFile
 }
 
 defineExpose({ reset })
@@ -168,7 +187,7 @@ defineExpose({ reset })
             拖拽文件到这里，或点击选择文件
           </div>
           <ElText size="small" class="mt-2 block !text-[var(--app-muted)]">
-            支持 `.txt`、`.docx`、`.pdf`，建议上传可复制文字的版本。
+            支持 `.txt`、`.docx`、`.pdf`，单个文件最大 {{ MAX_REVIEW_UPLOAD_FILE_LABEL }}，建议上传可复制文字的版本。
           </ElText>
         </ElUpload>
 

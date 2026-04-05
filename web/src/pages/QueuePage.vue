@@ -46,7 +46,7 @@ async function handleResumeTask(taskID: string) {
         v-if="!workspace.hasAdminToken.value"
         class="mb-4"
         type="info"
-        title="当前显示演示模式下可见的待处理项。填写访问口令后，可获得完整待处理队列。"
+        title="当前仅显示你现有访问权限可见的待处理项。填写访问口令后，可查看完整待处理队列。"
         :closable="false"
         show-icon
       />

@@ -143,6 +143,7 @@ export interface ReviewTaskSummary {
   status?: TaskStatus
   current_stage?: ReviewStage
   needs_human_review?: boolean
+  human_review_applied?: boolean
   high_risk_count?: number
   medium_risk_count?: number
   low_risk_count?: number
@@ -166,9 +167,17 @@ export interface ReviewContractTypeCounts {
   unknown?: number
 }
 
+export interface ReviewAutomationCounts {
+  measured_total?: number
+  auto_completed?: number
+  escalated_to_human_review?: number
+  auto_completion_rate?: number
+}
+
 export interface ReviewAdminOverview {
   status_counts?: ReviewStatusCounts
   contract_type_counts?: ReviewContractTypeCounts
+  automation_counts?: ReviewAutomationCounts
   recent_items?: ReviewTaskSummary[]
   human_review_queue?: ReviewTaskSummary[]
   generated_at?: string

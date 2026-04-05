@@ -351,6 +351,10 @@ export function hasResponseStatus(error: unknown, status: number): boolean {
 
 export function getErrorMessage(error: unknown): string {
   if (isAxiosError(error)) {
+    if (error.response?.status === 401) {
+      return '访问口令无效或已失效，请重新填写后再试。'
+    }
+
     const responseMessage =
       typeof error.response?.data === 'object' &&
       error.response?.data !== null &&
