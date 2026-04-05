@@ -55,6 +55,7 @@ type Config struct {
 	PromptConfigFile          string
 	RetrieverConfigFile       string
 	AuthConfigFile            string
+	AuthDisabled              bool
 	RetrieverProvider         string
 	KnowledgeFile             string
 	RetrieverResultLimit      int
@@ -154,6 +155,13 @@ func LoadConfig() Config {
 	authConfigFile := os.Getenv("AEGIS_AUTH_CONFIG_FILE")
 	if authConfigFile == "" {
 		authConfigFile = defaultAuthConfigFile
+	}
+
+	authDisabled := false
+	if raw := os.Getenv("AEGIS_AUTH_DISABLED"); raw != "" {
+		if parsed, err := strconv.ParseBool(raw); err == nil {
+			authDisabled = parsed
+		}
 	}
 
 	retrieverProvider := os.Getenv("AEGIS_RETRIEVER_PROVIDER")
@@ -285,6 +293,7 @@ func LoadConfig() Config {
 		PromptConfigFile:          promptConfigFile,
 		RetrieverConfigFile:       retrieverConfigFile,
 		AuthConfigFile:            authConfigFile,
+		AuthDisabled:              authDisabled,
 		RetrieverProvider:         retrieverProvider,
 		KnowledgeFile:             knowledgeFile,
 		RetrieverResultLimit:      retrieverResultLimit,

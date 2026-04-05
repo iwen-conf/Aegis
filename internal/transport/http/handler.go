@@ -90,8 +90,9 @@ type resumeReviewRequest struct {
 }
 
 var trustedClientMessages = map[string]struct{}{
-	"请提供合同名称":        {},
-	"请提供合同正文或上传合同文件": {},
+	"请提供合同名称":                      {},
+	"请提供合同正文或上传合同文件":               {},
+	"单个合同文件不能超过 15 MB，请压缩或拆分后再提交。": {},
 	"当前文件中没有识别到可审查的文本内容，请确认文件不是扫描件或空白文件。":        {},
 	"当前文件类型暂不支持，请上传 .txt、.docx 或可复制文本的 .pdf 文件。": {},
 	"无法读取当前 Word 文件，请确认文件完整后再重试。":                {},
@@ -658,15 +659,21 @@ func parseCreateReviewRequest(c *app.RequestContext) (domain.CreateReviewRequest
 		if err != nil {
 			return domain.CreateReviewRequest{}, errors.New("请上传合同文件后再提交。")
 		}
+		if header.Size > domain.MaxReviewUploadFileBytes {
+			return domain.CreateReviewRequest{}, domain.ErrReviewUploadTooLarge
+		}
 
 		file, err := header.Open()
 		if err != nil {
 			return domain.CreateReviewRequest{}, errors.New("合同文件读取失败，请重新上传。")
 		}
 		defer file.Close()
-		data, err := io.ReadAll(file)
+		data, err := io.ReadAll(io.LimitReader(file, int64(domain.MaxReviewUploadFileBytes)+1))
 		if err != nil {
 			return domain.CreateReviewRequest{}, errors.New("合同文件读取失败，请重新上传。")
+		}
+		if len(data) > domain.MaxReviewUploadFileBytes {
+			return domain.CreateReviewRequest{}, domain.ErrReviewUploadTooLarge
 		}
 
 		return domain.CreateReviewRequest{

@@ -3,6 +3,9 @@ package app
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
+	"strings"
 
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/alert"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/infrastructure/memory"
@@ -68,6 +71,9 @@ func buildAlertDispatcher(ctx context.Context, cfg Config, logger *observability
 		logger.Info("alert.dispatcher", "backend", "memory")
 		return alert.NewDispatcher(), func() error { return nil }, nil
 	}
+	if err := validateAlertWebhookURL(cfg.AlertWebhookURL); err != nil {
+		return nil, nil, err
+	}
 	if cfg.RedisURL == "" {
 		return nil, nil, errors.New("AEGIS_REDIS_URL is required when AEGIS_ALERT_WEBHOOK_URL is configured")
 	}
@@ -79,4 +85,30 @@ func buildAlertDispatcher(ctx context.Context, cfg Config, logger *observability
 
 	logger.Info("alert.dispatcher", "backend", "webhook", "lock_ttl", cfg.AlertLockTTL.String())
 	return dispatcher, dispatcher.Close, nil
+}
+
+func validateAlertWebhookURL(rawURL string) error {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return errors.New("AEGIS_ALERT_WEBHOOK_URL is invalid")
+	}
+	if strings.EqualFold(parsed.Scheme, "https") {
+		return nil
+	}
+	host := strings.TrimSpace(parsed.Hostname())
+	if strings.EqualFold(parsed.Scheme, "http") && isLoopbackHost(host) {
+		return nil
+	}
+	return errors.New("AEGIS_ALERT_WEBHOOK_URL must use https unless it targets localhost for local testing")
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

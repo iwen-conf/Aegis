@@ -43,6 +43,9 @@ func TestHandleHealthAndAdminOverview(t *testing.T) {
 	if response.Data.StatusCounts.Total == 0 {
 		t.Fatal("expected overview totals")
 	}
+	if response.Data.AutomationCounts.MeasuredTotal == 0 {
+		t.Fatal("expected overview automation counts")
+	}
 
 	queueResp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/admin/queues/human-review?limit=5", "")
 	if queueResp.StatusCode() != stdhttp.StatusOK {

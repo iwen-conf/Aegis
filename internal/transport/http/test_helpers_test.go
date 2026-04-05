@@ -12,10 +12,16 @@ import (
 func performRequest(t *testing.T, engine *server.Hertz, method, url, body string, headers ...ut.Header) *protocol.Response {
 	t.Helper()
 
+	return performRequestBytes(t, engine, method, url, []byte(body), headers...)
+}
+
+func performRequestBytes(t *testing.T, engine *server.Hertz, method, url string, body []byte, headers ...ut.Header) *protocol.Response {
+	t.Helper()
+
 	var requestBody *ut.Body
-	if body != "" {
+	if len(body) > 0 {
 		requestBody = &ut.Body{
-			Body: bytes.NewBufferString(body),
+			Body: bytes.NewBuffer(body),
 			Len:  len(body),
 		}
 	}

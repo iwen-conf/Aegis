@@ -66,6 +66,17 @@ func TestBuildAlertDispatcherRequiresRedisForWebhook(t *testing.T) {
 	}
 }
 
+func TestBuildAlertDispatcherRejectsInsecureWebhookURL(t *testing.T) {
+	_, _, err := buildAlertDispatcher(context.Background(), Config{
+		AlertWebhookURL: "http://example.com/hook",
+		AlertLockTTL:    2 * time.Second,
+		RedisURL:        "redis://127.0.0.1:6379/0",
+	}, observability.NewLogger())
+	if err == nil {
+		t.Fatal("expected insecure webhook url to fail")
+	}
+}
+
 func TestBuildStoreHelpersReturnErrorsForInvalidRemoteConfig(t *testing.T) {
 	logger := observability.NewLogger()
 
