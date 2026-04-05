@@ -237,6 +237,7 @@ type ReviewReportExport struct {
 
 type ReviewCheckpoint struct {
 	CheckpointID     string      `json:"checkpoint_id"`
+	ScopeID          string      `json:"scope_id,omitempty"`
 	TaskID           string      `json:"task_id"`
 	CurrentStage     ReviewStage `json:"current_stage"`
 	PendingQuestions []string    `json:"pending_questions"`
@@ -254,24 +255,25 @@ type ReviewListFilter struct {
 }
 
 type ReviewTaskSummary struct {
-	TaskID           string             `json:"task_id"`
-	RootTaskID       string             `json:"root_task_id"`
-	ParentTaskID     string             `json:"parent_task_id,omitempty"`
-	ScopeID          string             `json:"scope_id,omitempty"`
-	Revision         int                `json:"revision"`
-	Version          int64              `json:"version"`
-	ContractName     string             `json:"contract_name"`
-	ContractType     ContractType       `json:"contract_type"`
-	Status           TaskStatus         `json:"status"`
-	CurrentStage     ReviewStage        `json:"current_stage"`
-	NeedsHumanReview bool               `json:"needs_human_review"`
-	HighRiskCount    int                `json:"high_risk_count"`
-	MediumRiskCount  int                `json:"medium_risk_count"`
-	LowRiskCount     int                `json:"low_risk_count"`
-	ReportSummary    string             `json:"report_summary,omitempty"`
-	Runtime          ReviewRuntimeState `json:"runtime"`
-	CreatedAt        time.Time          `json:"created_at"`
-	UpdatedAt        time.Time          `json:"updated_at"`
+	TaskID             string             `json:"task_id"`
+	RootTaskID         string             `json:"root_task_id"`
+	ParentTaskID       string             `json:"parent_task_id,omitempty"`
+	ScopeID            string             `json:"scope_id,omitempty"`
+	Revision           int                `json:"revision"`
+	Version            int64              `json:"version"`
+	ContractName       string             `json:"contract_name"`
+	ContractType       ContractType       `json:"contract_type"`
+	Status             TaskStatus         `json:"status"`
+	CurrentStage       ReviewStage        `json:"current_stage"`
+	NeedsHumanReview   bool               `json:"needs_human_review"`
+	HumanReviewApplied bool               `json:"human_review_applied,omitempty"`
+	HighRiskCount      int                `json:"high_risk_count"`
+	MediumRiskCount    int                `json:"medium_risk_count"`
+	LowRiskCount       int                `json:"low_risk_count"`
+	ReportSummary      string             `json:"report_summary,omitempty"`
+	Runtime            ReviewRuntimeState `json:"runtime"`
+	CreatedAt          time.Time          `json:"created_at"`
+	UpdatedAt          time.Time          `json:"updated_at"`
 }
 
 type ReviewRuntimeState struct {
@@ -299,9 +301,17 @@ type ReviewContractTypeCounts struct {
 	Unknown             int `json:"unknown"`
 }
 
+type ReviewAutomationCounts struct {
+	MeasuredTotal          int     `json:"measured_total"`
+	AutoCompleted          int     `json:"auto_completed"`
+	EscalatedToHumanReview int     `json:"escalated_to_human_review"`
+	AutoCompletionRate     float64 `json:"auto_completion_rate"`
+}
+
 type ReviewAdminOverview struct {
 	StatusCounts       ReviewStatusCounts       `json:"status_counts"`
 	ContractTypeCounts ReviewContractTypeCounts `json:"contract_type_counts"`
+	AutomationCounts   ReviewAutomationCounts   `json:"automation_counts"`
 	RecentItems        []ReviewTaskSummary      `json:"recent_items"`
 	HumanReviewQueue   []ReviewTaskSummary      `json:"human_review_queue"`
 	GeneratedAt        time.Time                `json:"generated_at"`
@@ -347,20 +357,21 @@ type ContractReviewTask struct {
 
 func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 	summary := ReviewTaskSummary{
-		TaskID:           t.TaskID,
-		RootTaskID:       t.RootTaskID,
-		ParentTaskID:     t.ParentTaskID,
-		ScopeID:          t.ScopeID,
-		Revision:         t.Revision,
-		Version:          t.Version,
-		ContractName:     t.ContractName,
-		ContractType:     t.ContractType,
-		Status:           t.Status,
-		CurrentStage:     t.CurrentStage,
-		NeedsHumanReview: t.NeedsHumanReview,
-		Runtime:          ReviewRuntimeStateFromTask(t),
-		CreatedAt:        t.CreatedAt,
-		UpdatedAt:        t.UpdatedAt,
+		TaskID:             t.TaskID,
+		RootTaskID:         t.RootTaskID,
+		ParentTaskID:       t.ParentTaskID,
+		ScopeID:            t.ScopeID,
+		Revision:           t.Revision,
+		Version:            t.Version,
+		ContractName:       t.ContractName,
+		ContractType:       t.ContractType,
+		Status:             t.Status,
+		CurrentStage:       t.CurrentStage,
+		NeedsHumanReview:   t.NeedsHumanReview,
+		HumanReviewApplied: t.humanReviewApplied(),
+		Runtime:            ReviewRuntimeStateFromTask(t),
+		CreatedAt:          t.CreatedAt,
+		UpdatedAt:          t.UpdatedAt,
 	}
 
 	for _, item := range t.RiskItems {
@@ -379,6 +390,16 @@ func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 	}
 
 	return summary
+}
+
+func (t *ContractReviewTask) humanReviewApplied() bool {
+	if t == nil {
+		return false
+	}
+	if t.HumanDecision != nil {
+		return true
+	}
+	return t.Report != nil && t.Report.HumanReviewApplied
 }
 
 func ReviewRuntimeStateFromTask(task *ContractReviewTask) ReviewRuntimeState {

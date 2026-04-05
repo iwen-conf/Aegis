@@ -93,9 +93,12 @@ func TestExecutePersistsNativeCheckpointForHumanReview(t *testing.T) {
 		t.Fatal("expected interim report snapshot before human review")
 	}
 
-	checkpoint, err := h.checkpointStore.Get(context.Background(), saved.CheckpointID)
+	checkpoint, err := h.checkpointStore.Get(context.Background(), saved.CheckpointID, saved.ScopeID)
 	if err != nil {
 		t.Fatalf("checkpointStore.Get() returned error: %v", err)
+	}
+	if checkpoint.ScopeID != saved.ScopeID {
+		t.Fatalf("expected checkpoint scope %q, got %q", saved.ScopeID, checkpoint.ScopeID)
 	}
 	if len(checkpoint.InterruptIDs) == 0 {
 		t.Fatal("expected interrupt ids to be persisted with checkpoint metadata")
@@ -163,8 +166,32 @@ func TestResumeContinuesFromCheckpoint(t *testing.T) {
 	if _, _, err := h.checkpointStore.GetGraph(context.Background(), checkpointID); err != nil {
 		t.Fatalf("checkpointStore.GetGraph() returned error: %v", err)
 	}
-	if _, err := h.checkpointStore.Get(context.Background(), checkpointID); err != domain.ErrCheckpointNotFound {
+	if _, err := h.checkpointStore.Get(context.Background(), checkpointID, completed.ScopeID); err != domain.ErrCheckpointNotFound {
 		t.Fatalf("expected checkpoint metadata to be deleted, got %v", err)
+	}
+}
+
+func TestExecuteMarksTimedOutTaskAsFailed(t *testing.T) {
+	h := newEngineHarness(t)
+	task := newTestTask("超时合同")
+
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+	defer cancel()
+
+	err := h.engine.Execute(ctx, task, task.ContractName+".txt", []byte("甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码。"))
+	if err == nil {
+		t.Fatal("expected Execute() to fail on expired context")
+	}
+
+	saved, saveErr := h.taskStore.Get(context.Background(), task.TaskID)
+	if saveErr != nil {
+		t.Fatalf("taskStore.Get() returned error: %v", saveErr)
+	}
+	if saved.Status != domain.TaskStatusFailed {
+		t.Fatalf("expected failed status, got %s", saved.Status)
+	}
+	if saved.LastError != "本次自动审查在 60 秒内未完成，系统已结束当前处理。" {
+		t.Fatalf("unexpected timeout message %q", saved.LastError)
 	}
 }
 
@@ -201,6 +228,7 @@ func newTestTask(contractName string) *domain.ContractReviewTask {
 	task := &domain.ContractReviewTask{
 		TaskID:       "review_test_" + newToken("task"),
 		RootTaskID:   "",
+		ScopeID:      "north",
 		Revision:     1,
 		ContractName: contractName,
 		ContractType: domain.ContractTypeSoftwareDevelopment,

@@ -32,6 +32,9 @@ func PrepareReviewResume(task *domain.ContractReviewTask, checkpoint *domain.Rev
 	if checkpoint.CheckpointID != task.CheckpointID {
 		return ReviewResumeInput{}, domain.ErrCheckpointMismatch
 	}
+	if checkpointRef.ScopeID != strings.TrimSpace(task.ScopeID) || strings.TrimSpace(checkpoint.ScopeID) != strings.TrimSpace(task.ScopeID) {
+		return ReviewResumeInput{}, domain.ErrCheckpointMismatch
+	}
 	if checkpointRef.TaskID != task.TaskID || checkpoint.TaskID != task.TaskID {
 		return ReviewResumeInput{}, domain.ErrCheckpointMismatch
 	}

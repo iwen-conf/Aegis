@@ -9,6 +9,7 @@ import (
 func TestReviewIDIsStable(t *testing.T) {
 	task := &domain.ContractReviewTask{
 		TaskID:   "review_abc123",
+		ScopeID:  "north",
 		Revision: 2,
 	}
 
@@ -21,7 +22,7 @@ func TestReviewIDIsStable(t *testing.T) {
 }
 
 func TestParseReviewIDRoundTrip(t *testing.T) {
-	id := BuildReviewID("review_abc123", 3, domain.StageHumanReview)
+	id := BuildReviewID("north", "review_abc123", 3, domain.StageHumanReview)
 
 	ref, err := ParseReviewID(id)
 	if err != nil {
@@ -33,6 +34,9 @@ func TestParseReviewIDRoundTrip(t *testing.T) {
 	}
 	if ref.Version != defaultWorkflowVersion {
 		t.Fatalf("expected version %s, got %s", defaultWorkflowVersion, ref.Version)
+	}
+	if ref.ScopeID != "north" {
+		t.Fatalf("expected scope id north, got %s", ref.ScopeID)
 	}
 	if ref.TaskID != "review_abc123" {
 		t.Fatalf("expected task id review_abc123, got %s", ref.TaskID)
@@ -49,6 +53,7 @@ func TestParseReviewIDRejectsInvalidValue(t *testing.T) {
 	cases := []string{
 		"",
 		"review:v1",
+		"review:v1:north",
 		"other:v1:review_abc:r1:human_review",
 		"review:v1:review_abc:not-revision:human_review",
 		"review:v1:review_abc:r0:human_review",

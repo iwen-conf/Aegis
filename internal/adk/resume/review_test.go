@@ -11,11 +11,13 @@ import (
 func TestPrepareReviewResumeNormalizesDecision(t *testing.T) {
 	task := &domain.ContractReviewTask{
 		TaskID:       "review_abc123",
+		ScopeID:      "north",
 		Revision:     2,
-		CheckpointID: adkcheckpoint.BuildReviewID("review_abc123", 2, domain.StageHumanReview),
+		CheckpointID: adkcheckpoint.BuildReviewID("north", "review_abc123", 2, domain.StageHumanReview),
 	}
 	checkpoint := &domain.ReviewCheckpoint{
 		CheckpointID: task.CheckpointID,
+		ScopeID:      task.ScopeID,
 		TaskID:       task.TaskID,
 		CurrentStage: domain.StageHumanReview,
 		InterruptIDs: []string{"interrupt-1"},
@@ -56,11 +58,13 @@ func TestPrepareReviewResumeNormalizesDecision(t *testing.T) {
 func TestPrepareReviewResumeRejectsInvalidCheckpoint(t *testing.T) {
 	task := &domain.ContractReviewTask{
 		TaskID:       "review_abc123",
+		ScopeID:      "north",
 		Revision:     1,
 		CheckpointID: "invalid",
 	}
 	checkpoint := &domain.ReviewCheckpoint{
 		CheckpointID: "invalid",
+		ScopeID:      task.ScopeID,
 		TaskID:       task.TaskID,
 		CurrentStage: domain.StageHumanReview,
 		InterruptIDs: []string{"interrupt-1"},
@@ -75,11 +79,13 @@ func TestPrepareReviewResumeRejectsInvalidCheckpoint(t *testing.T) {
 func TestPrepareReviewResumeRejectsCheckpointMismatch(t *testing.T) {
 	task := &domain.ContractReviewTask{
 		TaskID:       "review_abc123",
+		ScopeID:      "north",
 		Revision:     1,
-		CheckpointID: adkcheckpoint.BuildReviewID("review_abc123", 1, domain.StageHumanReview),
+		CheckpointID: adkcheckpoint.BuildReviewID("north", "review_abc123", 1, domain.StageHumanReview),
 	}
 	checkpoint := &domain.ReviewCheckpoint{
-		CheckpointID: adkcheckpoint.BuildReviewID("review_other", 1, domain.StageHumanReview),
+		CheckpointID: adkcheckpoint.BuildReviewID("south", "review_other", 1, domain.StageHumanReview),
+		ScopeID:      "south",
 		TaskID:       "review_other",
 		CurrentStage: domain.StageHumanReview,
 		InterruptIDs: []string{"interrupt-1"},

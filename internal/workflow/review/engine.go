@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/compose"
@@ -28,6 +29,8 @@ type Engine struct {
 	checkpointStore ports.CheckpointStore
 	graph           compose.Runnable[map[string]any, map[string]any]
 }
+
+const defaultReviewExecutionTimeout = time.Minute
 
 type humanReviewState struct {
 	CheckpointID string
@@ -73,36 +76,31 @@ func (e *Engine) Execute(ctx context.Context, task *domain.ContractReviewTask, s
 	task.CheckpointID = adkcheckpoint.ReviewID(task, domain.StageHumanReview)
 	task.UpdatedAt = time.Now()
 
-	output, err := e.graph.Invoke(ctx, workflowmapping.StartPayload(task, sourceName, content), compose.WithCheckPointID(task.CheckpointID))
+	executionCtx, cancel := context.WithTimeout(ctx, defaultReviewExecutionTimeout)
+	defer cancel()
+
+	output, err := e.graph.Invoke(executionCtx, workflowmapping.StartPayload(task, sourceName, content), compose.WithCheckPointID(task.CheckpointID))
 	if err != nil {
 		if interruptInfo, ok := compose.ExtractInterruptInfo(err); ok {
-			return e.persistInterruptedTask(ctx, task, interruptInfo)
+			return e.persistInterruptedTask(executionCtx, task, interruptInfo)
 		}
-		task.Status = domain.TaskStatusFailed
-		task.LastError = err.Error()
-		task.CheckpointID = ""
-		task.UpdatedAt = time.Now()
-		_ = e.taskStore.Save(ctx, task)
+		e.failTask(executionCtx, task, err)
 		return err
 	}
 
 	updatedTask, err := workflowmapping.Task(output)
 	if err != nil {
-		task.Status = domain.TaskStatusFailed
-		task.LastError = err.Error()
-		task.CheckpointID = ""
-		task.UpdatedAt = time.Now()
-		_ = e.taskStore.Save(ctx, task)
+		e.failTask(executionCtx, task, err)
 		return err
 	}
 
 	updatedTask.Version = task.Version
 	updatedTask.CheckpointID = ""
-	if err := e.checkpointStore.Delete(ctx, task.CheckpointID); err != nil {
+	if err := e.checkpointStore.Delete(contextWithoutCancel(executionCtx), task.CheckpointID); err != nil {
 		return err
 	}
 
-	return e.taskStore.Save(ctx, updatedTask)
+	return e.taskStore.Save(executionCtx, updatedTask)
 }
 
 func (e *Engine) Resume(ctx context.Context, task *domain.ContractReviewTask, decision domain.HumanReviewDecision) error {
@@ -114,7 +112,10 @@ func (e *Engine) Resume(ctx context.Context, task *domain.ContractReviewTask, de
 		return domain.ErrCheckpointNotFound
 	}
 
-	checkpoint, err := e.checkpointStore.Get(ctx, task.CheckpointID)
+	executionCtx, cancel := context.WithTimeout(ctx, defaultReviewExecutionTimeout)
+	defer cancel()
+
+	checkpoint, err := e.checkpointStore.Get(executionCtx, task.CheckpointID, task.ScopeID)
 	if err != nil {
 		return err
 	}
@@ -124,28 +125,31 @@ func (e *Engine) Resume(ctx context.Context, task *domain.ContractReviewTask, de
 		return err
 	}
 
-	resumeCtx := compose.BatchResumeWithData(ctx, resumeInput.ResumeTargets())
+	resumeCtx := compose.BatchResumeWithData(executionCtx, resumeInput.ResumeTargets())
 	output, err := e.graph.Invoke(resumeCtx, nil, compose.WithCheckPointID(task.CheckpointID))
 	if err != nil {
 		if interruptInfo, ok := compose.ExtractInterruptInfo(err); ok {
-			if persistErr := e.persistInterruptedTask(ctx, task, interruptInfo); persistErr != nil {
+			if persistErr := e.persistInterruptedTask(executionCtx, task, interruptInfo); persistErr != nil {
 				return persistErr
 			}
+			return err
 		}
+		e.failTask(executionCtx, task, err)
 		return err
 	}
 
 	updatedTask, err := workflowmapping.Task(output)
 	if err != nil {
+		e.failTask(executionCtx, task, err)
 		return err
 	}
 
 	updatedTask.Version = task.Version
 	updatedTask.CheckpointID = ""
-	if err := e.checkpointStore.Delete(ctx, task.CheckpointID); err != nil {
+	if err := e.checkpointStore.Delete(contextWithoutCancel(executionCtx), task.CheckpointID); err != nil {
 		return err
 	}
-	return e.taskStore.Save(ctx, updatedTask)
+	return e.taskStore.Save(executionCtx, updatedTask)
 }
 
 func (e *Engine) buildGraph(ctx context.Context) (compose.Runnable[map[string]any, map[string]any], error) {
@@ -424,6 +428,7 @@ func (e *Engine) finalizeReport(ctx context.Context, task *domain.ContractReview
 func (e *Engine) persistInterruptedTask(ctx context.Context, task *domain.ContractReviewTask, interruptInfo *compose.InterruptInfo) error {
 	checkpoint := &domain.ReviewCheckpoint{
 		CheckpointID:     task.CheckpointID,
+		ScopeID:          task.ScopeID,
 		TaskID:           task.TaskID,
 		CurrentStage:     task.CurrentStage,
 		PendingQuestions: append([]string(nil), task.PendingQuestions...),
@@ -511,6 +516,48 @@ func (s *composeCheckpointStore) Set(ctx context.Context, checkpointID string, c
 		return errors.New("checkpoint store is not configured")
 	}
 	return s.store.SetGraph(ctx, checkpointID, checkpoint)
+}
+
+func (e *Engine) failTask(ctx context.Context, task *domain.ContractReviewTask, cause error) {
+	if task == nil {
+		return
+	}
+
+	task.Status = domain.TaskStatusFailed
+	task.LastError = failureMessage(cause)
+	task.AddEvent(domain.TaskEventFailed, task.CurrentStage, task.LastError, map[string]string{
+		"reason": failureReason(cause),
+	})
+
+	checkpointID := task.CheckpointID
+	task.CheckpointID = ""
+	task.UpdatedAt = time.Now()
+	cleanupCtx := contextWithoutCancel(ctx)
+	if strings.TrimSpace(checkpointID) != "" && e.checkpointStore != nil {
+		_ = e.checkpointStore.Delete(cleanupCtx, checkpointID)
+	}
+	_ = e.taskStore.Save(cleanupCtx, task)
+}
+
+func failureMessage(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "本次自动审查在 60 秒内未完成，系统已结束当前处理。"
+	}
+	return err.Error()
+}
+
+func failureReason(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	return "execution_error"
+}
+
+func contextWithoutCancel(ctx context.Context) context.Context {
+	if detached := context.WithoutCancel(ctx); detached != nil {
+		return detached
+	}
+	return context.Background()
 }
 
 func requiresHumanReview(items []domain.RiskItem) bool {
