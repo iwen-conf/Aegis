@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { ElAlert } from 'element-plus'
 
 import ReviewComposer from '@/components/ReviewComposer.vue'
 import SectionPanel from '@/components/SectionPanel.vue'
@@ -33,6 +34,17 @@ async function handleComposerSubmit(payload: CreateReviewSubmission) {
       title="新建审查"
       description="填写合同信息后提交，将自动进入审查流程。"
     >
+      <ElAlert
+        v-if="workspace.createError.value"
+        data-testid="submit-create-error"
+        class="mb-4"
+        type="error"
+        title="本次提交没有完成"
+        :description="workspace.createError.value"
+        :closable="false"
+        show-icon
+      />
+
       <ReviewComposer
         ref="composerRef"
         :loading="workspace.loading.create"

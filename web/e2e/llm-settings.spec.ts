@@ -4,11 +4,15 @@ import { once } from 'node:events'
 
 const apiBaseUrl = 'http://127.0.0.1:8080'
 const mockBaseUrl = 'http://127.0.0.1:18080/v1'
+const authHeaders = {
+  Authorization: 'Bearer local-access-token',
+}
 
 let mockServer: Server
 
 async function saveLLMSettings(api: APIRequestContext, payload: Record<string, unknown>) {
   const response = await api.put(`${apiBaseUrl}/v1/admin/settings/llm`, {
+    headers: authHeaders,
     data: payload,
   })
   expect(response.ok()).toBeTruthy()
@@ -96,7 +100,9 @@ test('can fetch model options and save external model settings', async ({ page, 
 
   await page.getByTestId('save-llm-settings').click()
 
-  const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`)
+  const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`, {
+    headers: authHeaders,
+  })
   expect(response.ok()).toBeTruthy()
 
   const payload = await response.json()
@@ -122,7 +128,9 @@ test('can clear a saved access key while staying on the built-in reviewer', asyn
 
   await page.getByTestId('clear-llm-api-key').click()
 
-  const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`)
+  const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`, {
+    headers: authHeaders,
+  })
   expect(response.ok()).toBeTruthy()
 
   const payload = await response.json()
@@ -154,7 +162,9 @@ test('can submit a contract with external model settings and see mock findings i
   const taskID = createdPayload.data?.task_id as string
   expect(taskID).toBeTruthy()
 
-  const detailResponse = await request.get(`${apiBaseUrl}/v1/reviews/${taskID}`)
+  const detailResponse = await request.get(`${apiBaseUrl}/v1/reviews/${taskID}`, {
+    headers: authHeaders,
+  })
   expect(detailResponse.ok()).toBeTruthy()
   const detailPayload = await detailResponse.json()
   const summaries = (detailPayload.data?.findings ?? []).map((item: { summary?: string }) => item.summary)
