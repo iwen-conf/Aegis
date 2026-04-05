@@ -235,6 +235,7 @@ type ReviewCheckpoint struct {
 	TaskID           string      `json:"task_id"`
 	CurrentStage     ReviewStage `json:"current_stage"`
 	PendingQuestions []string    `json:"pending_questions"`
+	InterruptIDs     []string    `json:"interrupt_ids,omitempty"`
 	CreatedAt        time.Time   `json:"created_at"`
 }
 
