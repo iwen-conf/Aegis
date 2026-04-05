@@ -193,6 +193,7 @@ export function useAegisWorkspace() {
 
   const workspaceError = ref('')
   const adminError = ref('')
+  const createError = ref('')
   const detailError = ref('')
   const versionsError = ref('')
 
@@ -862,6 +863,7 @@ export function useAegisWorkspace() {
 
   async function submitReview(submission: CreateReviewSubmission) {
     loading.create = true
+    createError.value = ''
 
     try {
       const response =
@@ -878,10 +880,13 @@ export function useAegisWorkspace() {
       }
 
       await refreshWorkspace()
+      createError.value = ''
       notifySuccess('合同已提交，页面已同步最新进度。')
       return response.data
     } catch (error) {
-      notifyError(getErrorMessage(error))
+      const message = getErrorMessage(error)
+      createError.value = message
+      notifyError(message)
       throw error
     } finally {
       loading.create = false
@@ -1071,6 +1076,7 @@ export function useAegisWorkspace() {
     canClearSavedLLMAPIKey,
     canDisableExternalLLM,
     canSaveLLMSettings,
+    createError,
     detailError,
     detailOpen,
     fetchLLMModels,
