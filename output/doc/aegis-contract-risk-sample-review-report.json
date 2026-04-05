@@ -1,0 +1,118 @@
+{
+  "task_id": "review_4745818faa47",
+  "summary": "系统已完成初步审查，当前任务正在等待人工复核。",
+  "recommended_next_step": "请由法务负责人确认高风险条款和待确认问题。",
+  "counts": {
+    "high": 4,
+    "medium": 4,
+    "low": 0
+  },
+  "risk_items": [
+    {
+      "id": "存在模糊条款_111207.150636",
+      "risk_level": "high",
+      "title": "存在模糊条款",
+      "description": "合同中包含“按行业惯例”或“另行协商”等表述，系统无法直接判断执行标准。",
+      "recommendation": "请明确验收标准、责任边界和交付口径后，再确认是否继续签署。",
+      "source_agent": "system",
+      "created_at": "2026-04-05T11:12:07.150642+08:00"
+    },
+    {
+      "id": "争议解决地点对甲方不利_111207.150783",
+      "risk_level": "high",
+      "title": "争议解决地点对甲方不利",
+      "description": "合同将争议解决地点约定为乙方所在地法院，可能增加维权成本。",
+      "recommendation": "建议调整为甲方所在地法院或双方认可的中立争议解决地。",
+      "source_agent": "legal",
+      "evidence_refs": [
+        "标准条款库:clause_legal_jurisdiction",
+        "标准条款库:clause_legal_ip",
+        "判例库:precedent_legal_jurisdiction",
+        "判例库:precedent_legal_ip"
+      ],
+      "created_at": "2026-04-05T11:12:07.150785+08:00"
+    },
+    {
+      "id": "源代码归属存在重大风险_111207.150787",
+      "risk_level": "high",
+      "title": "源代码归属存在重大风险",
+      "description": "合同显示源代码归乙方所有，可能影响后续系统维护和商业使用。",
+      "recommendation": "建议明确开发成果、源代码和相关知识产权归甲方或按项目成果约定归属。",
+      "source_agent": "legal",
+      "evidence_refs": [
+        "标准条款库:clause_legal_jurisdiction",
+        "标准条款库:clause_legal_ip",
+        "判例库:precedent_legal_jurisdiction",
+        "判例库:precedent_legal_ip"
+      ],
+      "created_at": "2026-04-05T11:12:07.150787+08:00"
+    },
+    {
+      "id": "违约责任边界不清晰_111207.150788",
+      "risk_level": "medium",
+      "title": "违约责任边界不清晰",
+      "description": "违约责任没有设置合理上限，可能造成不可预期的赔付风险。",
+      "recommendation": "建议约定违约责任上限，并明确赔付范围。",
+      "source_agent": "legal",
+      "evidence_refs": [
+        "标准条款库:clause_legal_jurisdiction",
+        "标准条款库:clause_legal_ip"
+      ],
+      "created_at": "2026-04-05T11:12:07.150788+08:00"
+    },
+    {
+      "id": "付款安排过于前置_111207.150771",
+      "risk_level": "high",
+      "title": "付款安排过于前置",
+      "description": "合同要求一次性全额付款，缺少与交付进度匹配的付款节点。",
+      "recommendation": "建议拆分为首付款、里程碑付款和尾款，以降低履约风险。",
+      "source_agent": "finance",
+      "evidence_refs": [
+        "标准条款库:clause_finance_payment",
+        "判例库:precedent_finance_prepay"
+      ],
+      "created_at": "2026-04-05T11:12:07.150771+08:00"
+    },
+    {
+      "id": "未明确发票安排_111207.150773",
+      "risk_level": "medium",
+      "title": "未明确发票安排",
+      "description": "合同中没有看到发票类型、开具时间或税率约定。",
+      "recommendation": "建议补充发票类型、开票时间和税费承担规则。",
+      "source_agent": "finance",
+      "evidence_refs": [
+        "标准条款库:clause_finance_payment"
+      ],
+      "created_at": "2026-04-05T11:12:07.150773+08:00"
+    },
+    {
+      "id": "验收规则偏向单方_111207.150774",
+      "risk_level": "medium",
+      "title": "验收规则偏向单方",
+      "description": "合同将交付直接视为验收完成，可能削弱甲方的验收权利。",
+      "recommendation": "建议增加验收周期、验收标准和整改流程。",
+      "source_agent": "business",
+      "evidence_refs": [
+        "标准条款库:clause_biz_delivery",
+        "标准条款库:clause_biz_acceptance",
+        "判例库:precedent_biz_acceptance"
+      ],
+      "created_at": "2026-04-05T11:12:07.150775+08:00"
+    },
+    {
+      "id": "交付范围不够完整_111207.150778",
+      "risk_level": "medium",
+      "title": "交付范围不够完整",
+      "description": "合同未清晰列出源码、文档或明确交付物清单。",
+      "recommendation": "建议补充交付清单、交付格式和交付时间表。",
+      "source_agent": "business",
+      "evidence_refs": [
+        "标准条款库:clause_biz_delivery",
+        "标准条款库:clause_biz_acceptance"
+      ],
+      "created_at": "2026-04-05T11:12:07.150779+08:00"
+    }
+  ],
+  "human_review_applied": false,
+  "generated_at": "2026-04-05T11:12:07.150819+08:00"
+}
