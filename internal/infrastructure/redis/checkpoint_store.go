@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -43,7 +44,7 @@ func (s *CheckpointStore) Save(ctx context.Context, checkpoint *domain.ReviewChe
 	return s.client.Set(ctx, metadataRedisKey(checkpoint.CheckpointID), payload, s.ttl).Err()
 }
 
-func (s *CheckpointStore) Get(ctx context.Context, checkpointID string) (*domain.ReviewCheckpoint, error) {
+func (s *CheckpointStore) Get(ctx context.Context, checkpointID, scopeID string) (*domain.ReviewCheckpoint, error) {
 	payload, err := s.client.Get(ctx, metadataRedisKey(checkpointID)).Bytes()
 	if err != nil {
 		if errors.Is(err, goredis.Nil) {
@@ -51,7 +52,14 @@ func (s *CheckpointStore) Get(ctx context.Context, checkpointID string) (*domain
 		}
 		return nil, err
 	}
-	return unmarshalCheckpoint(payload)
+	checkpoint, err := unmarshalCheckpoint(payload)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(checkpoint.ScopeID) != strings.TrimSpace(scopeID) {
+		return nil, domain.ErrCheckpointMismatch
+	}
+	return checkpoint, nil
 }
 
 func (s *CheckpointStore) GetGraph(ctx context.Context, checkpointID string) ([]byte, bool, error) {

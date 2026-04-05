@@ -20,6 +20,7 @@ func TestCheckpointStoreRoundTripWithMiniredis(t *testing.T) {
 
 	checkpoint := &domain.ReviewCheckpoint{
 		CheckpointID: "checkpoint_001",
+		ScopeID:      "north",
 		TaskID:       "task_001",
 		CreatedAt:    time.Now(),
 	}
@@ -30,7 +31,7 @@ func TestCheckpointStoreRoundTripWithMiniredis(t *testing.T) {
 		t.Fatalf("SetGraph returned error: %v", err)
 	}
 
-	got, err := store.Get(context.Background(), checkpoint.CheckpointID)
+	got, err := store.Get(context.Background(), checkpoint.CheckpointID, checkpoint.ScopeID)
 	if err != nil {
 		t.Fatalf("Get returned error: %v", err)
 	}
@@ -49,7 +50,7 @@ func TestCheckpointStoreRoundTripWithMiniredis(t *testing.T) {
 	if err := store.Delete(context.Background(), checkpoint.CheckpointID); err != nil {
 		t.Fatalf("Delete returned error: %v", err)
 	}
-	if _, err := store.Get(context.Background(), checkpoint.CheckpointID); err != domain.ErrCheckpointNotFound {
+	if _, err := store.Get(context.Background(), checkpoint.CheckpointID, checkpoint.ScopeID); err != domain.ErrCheckpointNotFound {
 		t.Fatalf("expected ErrCheckpointNotFound after delete, got %v", err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 func TestCheckpointJSONRoundTrip(t *testing.T) {
 	checkpoint := &domain.ReviewCheckpoint{
 		CheckpointID:     "checkpoint_001",
+		ScopeID:          "north",
 		TaskID:           "task_001",
 		CurrentStage:     domain.StageHumanReview,
 		PendingQuestions: []string{"请确认付款节点。"},

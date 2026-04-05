@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	adkcheckpoint "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/checkpoint"
@@ -119,6 +120,20 @@ func TestCreateReviewUsesIdempotencyKey(t *testing.T) {
 
 	if first.TaskID != second.TaskID {
 		t.Fatalf("expected same task id for idempotent create, got %s and %s", first.TaskID, second.TaskID)
+	}
+}
+
+func TestCreateReviewRejectsOversizedFile(t *testing.T) {
+	service := newTestReviewService()
+
+	_, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "超限合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		FileName:     "oversized.txt",
+		FileData:     make([]byte, domain.MaxReviewUploadFileBytes+1),
+	})
+	if !errors.Is(err, domain.ErrReviewUploadTooLarge) {
+		t.Fatalf("expected oversized file error, got %v", err)
 	}
 }
 
@@ -766,6 +781,53 @@ func TestGetAdminOverviewFiltersByScope(t *testing.T) {
 	}
 	if len(overview.RecentItems) != 1 || overview.RecentItems[0].ScopeID != "north" {
 		t.Fatalf("expected only north-scoped overview items, got %#v", overview.RecentItems)
+	}
+}
+
+func TestGetAdminOverviewIncludesAutomationCounts(t *testing.T) {
+	service := newTestReviewService()
+
+	_, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "自动通过合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码、文档和部署说明。\n验收期为10个工作日。\n付款安排为首付款、里程碑付款和尾款。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	manual, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "待人工确认合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n付款方式为一次性全款。\n源码归乙方所有。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	if _, err := service.ResumeReview(context.Background(), manual.TaskID, domain.ResumeReviewRequest{
+		Reviewer: "法务负责人",
+		Action:   "needs_changes",
+		Notes:    "请改为分期付款并明确成果归属。",
+	}); err != nil {
+		t.Fatalf("ResumeReview returned error: %v", err)
+	}
+
+	overview, err := service.GetAdminOverview(context.Background(), 10, nil)
+	if err != nil {
+		t.Fatalf("GetAdminOverview returned error: %v", err)
+	}
+	if overview.AutomationCounts.AutoCompleted != 1 {
+		t.Fatalf("expected one auto-completed task, got %d", overview.AutomationCounts.AutoCompleted)
+	}
+	if overview.AutomationCounts.EscalatedToHumanReview != 1 {
+		t.Fatalf("expected one escalated task, got %d", overview.AutomationCounts.EscalatedToHumanReview)
+	}
+	if overview.AutomationCounts.MeasuredTotal != 2 {
+		t.Fatalf("expected measured total 2, got %d", overview.AutomationCounts.MeasuredTotal)
+	}
+	if overview.AutomationCounts.AutoCompletionRate != 0.5 {
+		t.Fatalf("expected auto completion rate 0.5, got %v", overview.AutomationCounts.AutoCompletionRate)
 	}
 }
 

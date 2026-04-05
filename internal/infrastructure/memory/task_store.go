@@ -96,13 +96,16 @@ func (s *CheckpointStore) Save(_ context.Context, checkpoint *domain.ReviewCheck
 	return nil
 }
 
-func (s *CheckpointStore) Get(_ context.Context, checkpointID string) (*domain.ReviewCheckpoint, error) {
+func (s *CheckpointStore) Get(_ context.Context, checkpointID, scopeID string) (*domain.ReviewCheckpoint, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	checkpoint, ok := s.checkpoints[checkpointID]
 	if !ok {
 		return nil, domain.ErrCheckpointNotFound
+	}
+	if strings.TrimSpace(checkpoint.ScopeID) != strings.TrimSpace(scopeID) {
+		return nil, domain.ErrCheckpointMismatch
 	}
 	return cloneCheckpoint(checkpoint), nil
 }

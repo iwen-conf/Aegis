@@ -40,6 +40,9 @@ func (s *ReviewService) CreateReview(ctx context.Context, request domain.CreateR
 	if strings.TrimSpace(request.ContractName) == "" {
 		return nil, errors.New("请提供合同名称")
 	}
+	if len(request.FileData) > domain.MaxReviewUploadFileBytes {
+		return nil, domain.ErrReviewUploadTooLarge
+	}
 
 	content := request.FileData
 	if len(content) == 0 {
@@ -239,6 +242,18 @@ func (s *ReviewService) GetAdminOverview(ctx context.Context, limit int, scopeID
 		default:
 			overview.ContractTypeCounts.Unknown++
 		}
+
+		switch {
+		case item.Status == domain.TaskStatusCompleted && !item.HumanReviewApplied:
+			overview.AutomationCounts.AutoCompleted++
+		case item.Status == domain.TaskStatusAwaitingHumanReview || item.HumanReviewApplied:
+			overview.AutomationCounts.EscalatedToHumanReview++
+		}
+	}
+
+	overview.AutomationCounts.MeasuredTotal = overview.AutomationCounts.AutoCompleted + overview.AutomationCounts.EscalatedToHumanReview
+	if overview.AutomationCounts.MeasuredTotal > 0 {
+		overview.AutomationCounts.AutoCompletionRate = float64(overview.AutomationCounts.AutoCompleted) / float64(overview.AutomationCounts.MeasuredTotal)
 	}
 
 	return overview, nil

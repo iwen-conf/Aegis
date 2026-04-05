@@ -99,6 +99,7 @@ func TestTaskStoreListFiltersByScopeAndCheckpointLifecycle(t *testing.T) {
 
 	checkpoint := &domain.ReviewCheckpoint{
 		CheckpointID: "checkpoint_001",
+		ScopeID:      "south",
 		TaskID:       "task_south",
 		CreatedAt:    time.Now(),
 	}
@@ -108,7 +109,7 @@ func TestTaskStoreListFiltersByScopeAndCheckpointLifecycle(t *testing.T) {
 	if err := checkpointStore.SetGraph(context.Background(), checkpoint.CheckpointID, []byte("graph-state")); err != nil {
 		t.Fatalf("SetGraph returned error: %v", err)
 	}
-	if _, err := checkpointStore.Get(context.Background(), checkpoint.CheckpointID); err != nil {
+	if _, err := checkpointStore.Get(context.Background(), checkpoint.CheckpointID, checkpoint.ScopeID); err != nil {
 		t.Fatalf("checkpoint Get returned error: %v", err)
 	}
 	graph, ok, err := checkpointStore.GetGraph(context.Background(), checkpoint.CheckpointID)
@@ -118,7 +119,7 @@ func TestTaskStoreListFiltersByScopeAndCheckpointLifecycle(t *testing.T) {
 	if err := checkpointStore.Delete(context.Background(), checkpoint.CheckpointID); err != nil {
 		t.Fatalf("Delete returned error: %v", err)
 	}
-	if _, err := checkpointStore.Get(context.Background(), checkpoint.CheckpointID); err != domain.ErrCheckpointNotFound {
+	if _, err := checkpointStore.Get(context.Background(), checkpoint.CheckpointID, checkpoint.ScopeID); err != domain.ErrCheckpointNotFound {
 		t.Fatalf("expected ErrCheckpointNotFound after delete, got %v", err)
 	}
 }

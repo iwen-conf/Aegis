@@ -103,6 +103,14 @@ func TestBuildPayloadIncludesSummary(t *testing.T) {
 	}
 }
 
+func TestNewDispatcherRejectsInsecureRemoteWebhookURL(t *testing.T) {
+	redisServer := miniredis.RunT(t)
+
+	if _, err := NewDispatcher(context.Background(), "http://example.com/hook", fmt.Sprintf("redis://%s/0", redisServer.Addr()), time.Hour); err == nil {
+		t.Fatal("expected insecure remote webhook url to fail")
+	}
+}
+
 func testTask() *domain.ContractReviewTask {
 	report := &domain.ReviewReport{
 		TaskID:              "review_test",

@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -38,6 +42,10 @@ type humanReviewAlertPayload struct {
 }
 
 func NewDispatcher(ctx context.Context, webhookURL, redisURL string, lockTTL time.Duration) (*Dispatcher, error) {
+	if err := validateWebhookURL(webhookURL); err != nil {
+		return nil, err
+	}
+
 	options, err := goredis.ParseURL(redisURL)
 	if err != nil {
 		return nil, err
@@ -143,4 +151,30 @@ func buildPayload(task *domain.ContractReviewTask) (*humanReviewAlertPayload, er
 		TopRiskItems:     topRiskItems,
 		GeneratedAt:      time.Now(),
 	}, nil
+}
+
+func validateWebhookURL(rawURL string) error {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return errors.New("webhook url is invalid")
+	}
+	if strings.EqualFold(parsed.Scheme, "https") {
+		return nil
+	}
+	host := strings.TrimSpace(parsed.Hostname())
+	if strings.EqualFold(parsed.Scheme, "http") && isLoopbackHost(host) {
+		return nil
+	}
+	return errors.New("webhook url must use https unless it targets localhost for local testing")
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
