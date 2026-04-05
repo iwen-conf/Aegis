@@ -32,7 +32,10 @@ func buildAuthConfig(cfg Config) (httptransport.AuthConfig, error) {
 	}
 
 	if strings.TrimSpace(cfg.BearerToken) == "" {
-		return httptransport.AuthConfig{}, nil
+		if cfg.AuthDisabled {
+			return httptransport.AuthConfig{}, nil
+		}
+		return httptransport.AuthConfig{}, errors.New("访问保护尚未配置。请设置 AEGIS_BEARER_TOKEN 或提供包含账号的 AEGIS_AUTH_CONFIG_FILE；如仅用于本地演示，请显式设置 AEGIS_AUTH_DISABLED=true。")
 	}
 
 	return httptransport.AuthConfig{

@@ -23,6 +23,24 @@ func TestBuildAuthConfigUsesLegacyBearerFallback(t *testing.T) {
 	}
 }
 
+func TestBuildAuthConfigRequiresExplicitDemoModeWhenProtectionMissing(t *testing.T) {
+	if _, err := buildAuthConfig(Config{}); err == nil {
+		t.Fatal("expected missing auth protection to fail without explicit demo mode")
+	}
+}
+
+func TestBuildAuthConfigAllowsExplicitDemoMode(t *testing.T) {
+	config, err := buildAuthConfig(Config{
+		AuthDisabled: true,
+	})
+	if err != nil {
+		t.Fatalf("buildAuthConfig returned error: %v", err)
+	}
+	if len(config.Principals) != 0 {
+		t.Fatalf("expected explicit demo mode to return no principals, got %d", len(config.Principals))
+	}
+}
+
 func TestBuildAuthConfigLoadsScopedPrincipalsFromFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "auth.json")
 	if err := os.WriteFile(path, []byte(`{

@@ -113,12 +113,16 @@ func New() (*Application, error) {
 		_ = closeTaskStore()
 		return nil, err
 	}
+	if cfg.AuthDisabled {
+		logger.Info("auth.mode", "mode", "explicit_demo", "protected", false)
+	}
 
 	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, llmSettingsManager, promptSettingsManager, retrieverSettingsManager, authConfig)
 
 	server := handler.Routes(
 		hertzserver.WithHostPorts(cfg.HTTPAddr),
 		hertzserver.WithExitWaitTime(10*time.Second),
+		hertzserver.WithMaxRequestBodySize(httptransport.MaxCreateReviewRequestBodyBytes),
 	)
 
 	return &Application{

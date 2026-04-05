@@ -46,7 +46,7 @@ func authMiddleware(config AuthConfig, requirement authRequirement) app.HandlerF
 		principal, ok := config.resolve(token)
 		if !ok {
 			c.AbortWithStatusJSON(consts.StatusUnauthorized, responseEnvelope{
-				Message: "当前请求缺少有效的访问权限。",
+				Message: "访问口令无效或已失效，请重新填写后再试。",
 			})
 			return
 		}

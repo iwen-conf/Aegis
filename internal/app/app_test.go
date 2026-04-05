@@ -14,6 +14,7 @@ func TestNewBuildsApplicationWithMemoryBackends(t *testing.T) {
 	t.Setenv("AEGIS_HTTP_ADDR", "127.0.0.1:0")
 	t.Setenv("AEGIS_PROMPT_DEFAULTS_FILE", filepath.Join("..", "..", "config", "prompts", "default.json"))
 	t.Setenv("AEGIS_AUTH_CONFIG_FILE", filepath.Join("..", "..", "config", "auth", "default.json"))
+	t.Setenv("AEGIS_AUTH_DISABLED", "true")
 	t.Setenv("AEGIS_PROMPT_CONFIG_FILE", filepath.Join(t.TempDir(), "prompt-settings.json"))
 	t.Setenv("AEGIS_LLM_CONFIG_FILE", filepath.Join(t.TempDir(), "llm-settings.json"))
 
@@ -33,6 +34,7 @@ func TestApplicationRunStopsOnCanceledContext(t *testing.T) {
 	t.Setenv("AEGIS_HTTP_ADDR", "127.0.0.1:0")
 	t.Setenv("AEGIS_PROMPT_DEFAULTS_FILE", filepath.Join("..", "..", "config", "prompts", "default.json"))
 	t.Setenv("AEGIS_AUTH_CONFIG_FILE", filepath.Join("..", "..", "config", "auth", "default.json"))
+	t.Setenv("AEGIS_AUTH_DISABLED", "true")
 	t.Setenv("AEGIS_PROMPT_CONFIG_FILE", filepath.Join(t.TempDir(), "prompt-settings.json"))
 	t.Setenv("AEGIS_LLM_CONFIG_FILE", filepath.Join(t.TempDir(), "llm-settings.json"))
 
