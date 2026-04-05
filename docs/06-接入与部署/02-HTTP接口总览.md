@@ -60,6 +60,10 @@ JSON 字段：
 | `contract_type` | 否 | 合同类型 |
 | `file` | 是 | `.txt`、`.docx`、`.pdf` |
 
+补充约束：
+
+- 单个上传文件最大 `15 MB`。
+
 ### `GET /v1/reviews`
 
 说明：列表查询  
@@ -134,7 +138,7 @@ JSON 字段：
 ### `POST /v1/reviews/{taskID}/rerun`
 
 说明：从历史任务创建新版本审查  
-鉴权：未配置 `AEGIS_BEARER_TOKEN` 时不需要；已配置时必须带 `Authorization: Bearer <token>`  
+鉴权：配置了访问口令时必须带 `Authorization: Bearer <token>`；如果未配置口令，只有在显式开启 `AEGIS_AUTH_DISABLED=true` 的本地演示模式下才允许访问  
 幂等：支持 `Idempotency-Key`
 
 ## 后台接口
@@ -152,6 +156,7 @@ JSON 字段：
 返回特点：
 
 - `recent_items[*]` 和 `human_review_queue[*]` 都带 `runtime` 快照。
+- `automation_counts` 会返回自动完成数、人工升级数和当前自动完成率。
 
 ### `GET /v1/admin/queues/human-review`
 

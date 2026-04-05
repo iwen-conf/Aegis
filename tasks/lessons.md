@@ -18,3 +18,6 @@
 - Do not hardcode business-owned prompts in Go source when the product requires frequent policy tuning. Move them into runtime-managed settings with an admin editing surface before calling the system production-ready.
 - Before calling the retrieval layer production-ready, check for context budgeting, selection limits, and ranking behavior. Simple snippet stuffing is not enough for large legal corpora.
 - Treat external LLM availability as a reliability problem, not just a timeout knob. Production paths need retry, backoff, rate limiting, and a defined degradation mode.
+- When a product document defines a hard upload boundary, implement it as a layered guardrail: transport headroom for legitimate requests, business-rule validation for the exact file limit, and customer-facing error copy that hides raw framework failures.
+- When a delivery checklist doubles as audit evidence, update its `[ ]` and `[x]` state in the same change as the implementation. A stale checklist erodes trust even when the code is already correct.
+- Before marking an architecture feature complete, trace it from the HTTP entrypoint through the workflow port and the default runtime configuration to the concrete implementation that actually executes in production.

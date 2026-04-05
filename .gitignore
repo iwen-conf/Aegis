@@ -20,6 +20,7 @@ config/local.*
 config/*.local.*
 
 # Go build / test artifacts
+/aegis-api
 bin/
 dist/
 build/

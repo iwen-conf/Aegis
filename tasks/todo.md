@@ -2,24 +2,53 @@
 
 ## Production Hardening Plan
 
-- [ ] Externalize specialist prompts into runtime-managed settings and expose admin read/write APIs.
-- [ ] Add a visual prompt management panel in the web workspace so business teams can adjust expert instructions without redeploying the backend.
-- [ ] Replace the OpenAI-compatible reviewer's single-shot request path with retry, backoff, rate limiting, and fallback behavior.
-- [ ] Upgrade external-model specialists from static prompt calls to tool-capable ReAct agents with knowledge lookup and external reference lookup.
-- [ ] Add degraded-path handling so a single specialist failure does not fail the full review task by default.
-- [ ] Add focused tests for prompt settings, reviewer resilience, rule-based fallback, report/rules/domain behavior, and updated HTTP/admin surfaces.
-- [ ] Re-run formatting, Go tests, frontend type/build checks, and coverage measurement.
+- [x] Externalize specialist prompts into runtime-managed settings and expose admin read/write APIs.
+- [x] Add a visual prompt management panel in the web workspace so business teams can adjust expert instructions without redeploying the backend.
+- [x] Replace the OpenAI-compatible reviewer's single-shot request path with retry, backoff, rate limiting, and fallback behavior.
+- [x] Upgrade external-model specialists from static prompt calls to tool-capable ReAct agents with knowledge lookup and external reference lookup.
+- [x] Add degraded-path handling so a single specialist failure does not fail the full review task by default.
+- [x] Add focused tests for prompt settings, reviewer resilience, rule-based fallback, report/rules/domain behavior, and updated HTTP/admin surfaces.
+- [x] Re-run formatting, Go tests, frontend type/build checks, and coverage measurement.
 
 ## Production Hardening Notes
 
-- Baseline findings from the current codebase:
-- `internal/infrastructure/model/openai/prompt.go` hardcodes all expert prompts and output instructions.
-- `internal/infrastructure/model/openai/reviewer.go` performs one direct `/chat/completions` call with no retry, backoff, rate limiting, or graceful fallback.
-- The runtime path uses `ports.SpecialistReviewer` directly inside `internal/workflow/review/engine.go`, so specialist failures currently bubble up as task failure.
-- `internal/flow/react` and `internal/flow/host` exist, but the contract-review runtime does not use them yet.
-- Retrieval is currently tag/ILIKE matching plus direct prompt stuffing, with no chunk budget, rerank stage, or prompt-context budget enforcement.
-- Admin access is still protected by one static bearer token with no RBAC or tenant isolation.
-- `go test ./... -coverprofile=/tmp/aegis.cover` currently reports total statement coverage of `40.4%`.
+- 2026-04-05 audit alignment: the original bullets in this section were a pre-hardening baseline snapshot and are now resolved. They must not be used to describe the current repository state.
+- Current baseline:
+- Specialist prompts now load from `config/prompts/default.json` and `runtime/prompt-settings.json`, with runtime save support for new review tasks.
+- Admin APIs expose `GET /v1/admin/settings/prompts` and `PUT /v1/admin/settings/prompts`.
+- The web workspace now exposes a prompt management panel for legal, finance, and business specialists.
+- `internal/infrastructure/model/openai/reviewer.go` now runs a tool-capable ReAct specialist path with knowledge lookup, optional external reference lookup, retry/backoff, request limiting, and degraded fallback.
+- Specialist failures now degrade into a marked finding instead of failing the full review task by default.
+
+## Production Hardening Review
+
+- Verified runtime prompt settings management in `internal/app/prompt_settings.go`, `internal/transport/http/handler.go`, and `web/src/App.vue`.
+- Verified OpenAI-compatible reviewer hardening in `internal/app/reviewer.go` and `internal/infrastructure/model/openai/reviewer.go`.
+- Verified focused regression coverage in `internal/app/prompt_settings_test.go`, `internal/transport/http/prompt_settings_test.go`, `internal/infrastructure/model/openai/reviewer_test.go`, and `web/e2e/llm-settings.spec.ts`.
+- Re-ran verification on 2026-04-05: `gofmt -l` returned clean, `go test ./...` passed, `cd web && npm run build` passed, and `go test ./... -coverprofile=/tmp/aegis.cover` reported `70.4%` total statement coverage.
+- Clarified delivery boundary: the default external-model specialist path already invokes `internal/flow/react` through `internal/infrastructure/model/openai/reviewer.go`; `internal/flow/host` remains an implementation-ready extension package and is not yet mounted on the default contract-review route.
+
+## Third Audit Remediation Plan
+
+- [x] Trace the live specialist execution path and correct the documented ReAct versus Host delivery boundary.
+- [x] Add a 60-second execution window to the review workflow and persist a clear timeout failure state.
+- [x] Expose automatic completion and human-escalation counters in `/v1/admin/overview`.
+- [x] Add scope-aware checkpoint identifiers and scope validation in checkpoint metadata reads.
+- [x] Require explicit `AEGIS_AUTH_DISABLED=true` before allowing no-auth demo mode at startup.
+- [x] Enforce secure webhook URLs outside localhost testing.
+- [x] Return a clear re-authentication message when the UI receives `401`.
+- [x] Re-run targeted verification and append the third-round review notes.
+
+## Third Audit Remediation Review
+
+- Added a 60-second execution window in `internal/workflow/review/engine.go`; timeout now records a stable failure state, clears checkpoint references, and preserves an audit event.
+- `/v1/admin/overview` now returns `automation_counts` with `auto_completed`, `escalated_to_human_review`, `measured_total`, and `auto_completion_rate`, so the current automatic filtering effect is directly measurable.
+- Checkpoint metadata now carries `scope_id`; checkpoint IDs encode scope, and `CheckpointStore.Get(...)` rejects cross-scope reads before resume.
+- Service startup now refuses implicit no-auth mode; local demo access requires explicit `AEGIS_AUTH_DISABLED=true`.
+- Webhook delivery now rejects insecure remote `http://` destinations while still allowing loopback addresses for local testing.
+- `401` responses now surface a direct re-authentication prompt instead of a generic failure message.
+- Re-confirmed the live ReAct wiring: the default external-model specialist route uses `internal/flow/react` through `internal/infrastructure/model/openai/reviewer.go`; `internal/flow/host` is documented as an extension package that is not yet mounted on the default review route.
+- Re-ran verification on 2026-04-05: `gofmt -w ...`, `go test ./internal/adk/... ./internal/app ./internal/infrastructure/... ./internal/service ./internal/transport/http ./internal/workflow/...`, `go test ./...`, and `cd web && npm run build` all passed.
 
 ## Documentation Review
 
@@ -728,3 +757,18 @@
 - Added direct engine coverage in `internal/workflow/review/engine_test.go` for standard completion, human-review interruption with persisted graph bytes, and resume continuation through the graph to the final report.
 - Replaced `internal/flow/react` and `internal/flow/host` placeholder packages with runnable Eino-backed implementations, including an OpenAI-compatible tool-calling model adapter path and protocol-level tests that exercise real ReAct and host multi-agent flows through `httptest` servers.
 - Updated the resume helper and affected service tests to align with the new native checkpoint contract, then verified the result with `gofmt -w ...` and `go test ./...`.
+
+## Upload Size Guardrail Plan
+
+- [x] Confirm the current upload path, Hertz request-body defaults, and the documented 15 MB product boundary.
+- [x] Add a transport-level request-body cap with enough multipart headroom for a valid 15 MB file.
+- [x] Enforce the 15 MB single-file rule in the review creation path with a customer-facing error message.
+- [x] Add focused HTTP tests for multipart upload success and over-limit rejection.
+- [x] Surface the 15 MB limit in the submission UI and re-run targeted verification.
+
+## Upload Size Guardrail Review
+
+- Added a layered upload boundary: Hertz bootstrap now raises the request-body cap above the framework default, while the review creation path still enforces the exact 15 MB single-file rule.
+- Hardened multipart parsing so oversized files are rejected with a stable customer-facing message before the service attempts to process them, and the service layer now re-checks the same limit for non-HTTP callers.
+- Added focused regression coverage for oversized file rejection in both the service and HTTP layers, plus a multipart success case that proves a normal file still creates a review task.
+- Updated the submission UI and API-facing docs to state the 15 MB boundary clearly, then verified the change with `go test ./internal/service ./internal/transport/http ./internal/app` and `cd web && npm run build`.

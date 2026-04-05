@@ -5,7 +5,7 @@
 ## 当前能力
 
 - 合同审查：`POST /v1/reviews`
-- 文件上传：支持 `.txt`、`.docx`、文本型 `.pdf`
+- 文件上传：支持 `.txt`、`.docx`、文本型 `.pdf`，单个文件最大 `15 MB`
 - 任务查询：详情、运行态、列表、时间线、版本链
 - 报告交付：结构化报告、JSON 导出、Markdown 导出
 - 人工复核：待复核队列、人工处理提交
@@ -22,6 +22,7 @@
 最小运行方式：
 
 ```bash
+export AEGIS_AUTH_DISABLED=true
 make run
 ```
 
@@ -84,9 +85,11 @@ make compose-up
 ## 关键说明
 
 - 可以继续使用 `AEGIS_BEARER_TOKEN` 作为单一管理员口令；也可以改用 `AEGIS_AUTH_CONFIG_FILE` 配置多账号、多角色和业务范围隔离。
+- 如果没有配置口令或账号文件，服务会拒绝启动；仅本地演示时，才应显式设置 `AEGIS_AUTH_DISABLED=true`。
 - 开启访问保护后，审查接口 `/v1/reviews*` 和后台接口 `/v1/admin/*` 都需要 Bearer Token；多业务范围账号还可以通过 `X-Aegis-Scope-ID` 指定本次操作的业务范围。
 - 写接口支持 `Idempotency-Key`。
 - 任务对象带 `version`，存储层已启用乐观并发保护。
 - 审查任务支持 `rerun` 创建新版本，并可按 `root_task_id` 查看版本链。
 - 单任务类响应会同时返回 `data` 和顶层 `runtime`；列表、版本链、人工复核队列和后台总览中的摘要项也带 `runtime` 快照。
+- 后台总览会同步返回自动完成数、人工升级数和当前自动完成率，便于核对实际过滤效果。
 - 如果你要接入 `https://api-cliproxyapi.ezer.heiyu.space/v1` 上的 `gpt-5.4`，建议把 `AEGIS_LLM_TIMEOUT` 提高到 `120s`；这组配置已验证通过文本提交、文件上传、人工复核和新版本创建。

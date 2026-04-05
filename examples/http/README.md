@@ -12,8 +12,11 @@ If the service is running without a configured Bearer Token, you can skip `ACCES
 Run the service first:
 
 ```bash
+export AEGIS_AUTH_DISABLED=true
 go run ./cmd/aegis-api
 ```
+
+If you already configured `AEGIS_BEARER_TOKEN` or `AEGIS_AUTH_CONFIG_FILE`, you can omit `AEGIS_AUTH_DISABLED=true`.
 
 Available examples:
 
