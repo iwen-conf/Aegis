@@ -8,6 +8,8 @@ import (
 	"github.com/cloudwego/hertz/pkg/app"
 	"github.com/cloudwego/hertz/pkg/app/server"
 	"github.com/cloudwego/hertz/pkg/common/ut"
+
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 )
 
 func TestAdminAuthMiddlewareAllowsWhenTokenUnset(t *testing.T) {
@@ -20,7 +22,7 @@ func TestAdminAuthMiddlewareAllowsWhenTokenUnset(t *testing.T) {
 }
 
 func TestAdminAuthMiddlewareRejectsMissingToken(t *testing.T) {
-	engine := newAuthTestEngine(adminAuthMiddleware(AuthConfig{BearerToken: "secret"}))
+	engine := newAuthTestEngine(adminAuthMiddleware(testAuthConfig("secret", domain.AuthRoleAdmin)))
 
 	response := performRequest(t, engine, stdhttp.MethodGet, "/v1/admin/overview", "")
 	if response.StatusCode() != stdhttp.StatusUnauthorized {
@@ -29,7 +31,7 @@ func TestAdminAuthMiddlewareRejectsMissingToken(t *testing.T) {
 }
 
 func TestAdminAuthMiddlewareAcceptsValidToken(t *testing.T) {
-	engine := newAuthTestEngine(adminAuthMiddleware(AuthConfig{BearerToken: "secret"}))
+	engine := newAuthTestEngine(adminAuthMiddleware(testAuthConfig("secret", domain.AuthRoleAdmin)))
 
 	response := performRequest(t, engine, stdhttp.MethodGet, "/v1/admin/overview", "", ut.Header{
 		Key:   "Authorization",
@@ -41,7 +43,7 @@ func TestAdminAuthMiddlewareAcceptsValidToken(t *testing.T) {
 }
 
 func TestReviewAuthMiddlewareRejectsMissingToken(t *testing.T) {
-	engine := newReviewAuthTestEngine(reviewAuthMiddleware(AuthConfig{BearerToken: "secret"}))
+	engine := newReviewAuthTestEngine(reviewAuthMiddleware(testAuthConfig("secret", domain.AuthRoleSubmitter)))
 
 	response := performRequest(t, engine, stdhttp.MethodGet, "/v1/reviews", "")
 	if response.StatusCode() != stdhttp.StatusUnauthorized {
@@ -50,7 +52,7 @@ func TestReviewAuthMiddlewareRejectsMissingToken(t *testing.T) {
 }
 
 func TestReviewAuthMiddlewareAcceptsValidToken(t *testing.T) {
-	engine := newReviewAuthTestEngine(reviewAuthMiddleware(AuthConfig{BearerToken: "secret"}))
+	engine := newReviewAuthTestEngine(reviewAuthMiddleware(testAuthConfig("secret", domain.AuthRoleSubmitter)))
 
 	response := performRequest(t, engine, stdhttp.MethodGet, "/v1/reviews", "", ut.Header{
 		Key:   "Authorization",
@@ -58,6 +60,20 @@ func TestReviewAuthMiddlewareAcceptsValidToken(t *testing.T) {
 	})
 	if response.StatusCode() != stdhttp.StatusOK {
 		t.Fatalf("expected status 200, got %d", response.StatusCode())
+	}
+}
+
+func testAuthConfig(token string, role domain.AuthRole, scopeIDs ...string) AuthConfig {
+	return AuthConfig{
+		Principals: []AuthPrincipal{
+			{
+				PrincipalID: "principal_001",
+				DisplayName: "测试账号",
+				Token:       token,
+				Role:        role,
+				ScopeIDs:    append([]string(nil), scopeIDs...),
+			},
+		},
 	}
 }
 

@@ -178,11 +178,21 @@ onBeforeUnmount(() => {
                   size="small"
                 />
               </label>
+
+              <label class="space-y-1.5" data-testid="connection-scope-id-field">
+                <span class="field-label">业务范围标识</span>
+                <ElInput
+                  v-model="workspace.scopeId.value"
+                  data-testid="connection-scope-id"
+                  placeholder="多业务范围账号时填写，例如 legal-north"
+                  size="small"
+                />
+              </label>
             </div>
 
             <div class="flex items-center justify-between gap-3">
               <p class="text-xs text-[var(--app-muted)]">
-                如果服务开启了访问保护，请先填写访问口令。
+                如果服务开启了访问保护，请填写访问口令；多业务范围账号还需要选择本次操作的业务范围。
               </p>
               <div class="flex gap-2">
                 <ElButton size="small" data-testid="refresh-workspace" @click="workspace.refreshWorkspace">
@@ -346,6 +356,137 @@ onBeforeUnmount(() => {
                   @click="workspace.saveLLMConfiguration"
                 >
                   保存模型设置
+                </ElButton>
+              </div>
+            </div>
+          </section>
+
+          <section class="space-y-4 border-t border-[var(--app-line)] pt-4">
+            <div class="space-y-1">
+              <h3 class="text-sm font-semibold text-[var(--app-ink)]">专家提示词设置</h3>
+              <p class="text-xs text-[var(--app-muted)]">
+                这里可以直接调整法务、财务和商务专家的审查口径，无需重新发布后端服务。
+              </p>
+            </div>
+
+            <div
+              v-if="workspace.promptSettingsError.value"
+              class="rounded-[var(--radius-sm)] bg-[var(--app-danger-soft)] px-3 py-2 text-xs text-[var(--app-danger)]"
+            >
+              {{ workspace.promptSettingsError.value }}
+            </div>
+
+            <div class="space-y-4">
+              <article
+                v-for="profile in workspace.promptProfiles.value"
+                :key="profile.agent"
+                class="space-y-3 rounded-[var(--radius-sm)] border border-[var(--app-line)] bg-[var(--app-panel)] px-3 py-3"
+              >
+                <div class="flex items-center justify-between gap-3">
+                  <div>
+                    <h4 class="text-sm font-semibold text-[var(--app-ink)]">{{ profile.label }}</h4>
+                    <p class="text-xs text-[var(--app-muted)]">
+                      当前角色：{{ profile.agent }}
+                    </p>
+                  </div>
+                  <ElSwitch
+                    v-model="profile.require_external_lookup"
+                    inline-prompt
+                    active-text="外部依据"
+                    inactive-text="内部依据"
+                  />
+                </div>
+
+                <label class="space-y-1.5">
+                  <span class="field-label">系统提示词</span>
+                  <ElInput
+                    v-model="profile.system_prompt"
+                    type="textarea"
+                    :rows="4"
+                    resize="vertical"
+                    placeholder="描述该专家的职责、边界和输出要求。"
+                  />
+                </label>
+
+                <label class="space-y-1.5">
+                  <span class="field-label">审查要求</span>
+                  <ElInput
+                    v-model="profile.review_instructions"
+                    type="textarea"
+                    :rows="4"
+                    resize="vertical"
+                    placeholder="写明这一角色应重点检查的条款、风险和处理原则。"
+                  />
+                </label>
+
+                <label class="space-y-1.5">
+                  <span class="field-label">工具使用要求</span>
+                  <ElInput
+                    v-model="profile.tool_requirements"
+                    type="textarea"
+                    :rows="3"
+                    resize="vertical"
+                    placeholder="说明何时读取内部依据，何时读取外部参考。"
+                  />
+                </label>
+
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                  <label class="space-y-1.5">
+                    <span class="field-label">合同上下文字数</span>
+                    <ElInputNumber
+                      v-model="profile.max_context_chars"
+                      :min="2000"
+                      :max="16000"
+                      :step="500"
+                      controls-position="right"
+                      class="w-full"
+                    />
+                  </label>
+                  <label class="space-y-1.5">
+                    <span class="field-label">知识依据条数</span>
+                    <ElInputNumber
+                      v-model="profile.max_knowledge_snippets"
+                      :min="1"
+                      :max="12"
+                      controls-position="right"
+                      class="w-full"
+                    />
+                  </label>
+                  <label class="space-y-1.5">
+                    <span class="field-label">知识依据字数</span>
+                    <ElInputNumber
+                      v-model="profile.max_knowledge_chars"
+                      :min="500"
+                      :max="8000"
+                      :step="100"
+                      controls-position="right"
+                      class="w-full"
+                    />
+                  </label>
+                </div>
+              </article>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+              <p class="text-xs text-[var(--app-muted)]">
+                保存后，新发起的审查任务会立即使用最新专家口径。
+              </p>
+              <div class="flex gap-2">
+                <ElButton
+                  size="small"
+                  :disabled="!workspace.promptSettingsDirty.value"
+                  @click="workspace.restorePromptSettings"
+                >
+                  恢复当前设置
+                </ElButton>
+                <ElButton
+                  type="primary"
+                  size="small"
+                  :loading="workspace.loading.savePrompts"
+                  :disabled="!workspace.canSavePromptSettings.value"
+                  @click="workspace.savePromptConfiguration"
+                >
+                  保存提示词设置
                 </ElButton>
               </div>
             </div>

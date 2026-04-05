@@ -269,6 +269,44 @@ func TestListReviewsFiltersAndSorts(t *testing.T) {
 	}
 }
 
+func TestListReviewsFiltersByScope(t *testing.T) {
+	service := newTestReviewService()
+
+	_, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "北区合同",
+		ContractType: domain.ContractTypeNDA,
+		ScopeID:      "north",
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n保密协议。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	south, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "南区合同",
+		ContractType: domain.ContractTypeNDA,
+		ScopeID:      "south",
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n保密协议。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	items, err := service.ListReviews(context.Background(), domain.ReviewListFilter{
+		ScopeIDs: []string{"south"},
+		Limit:    10,
+	})
+	if err != nil {
+		t.Fatalf("ListReviews returned error: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("expected one scoped item, got %d", len(items))
+	}
+	if items[0].TaskID != south.TaskID {
+		t.Fatalf("expected south task %s, got %s", south.TaskID, items[0].TaskID)
+	}
+}
+
 func TestExportReportMarkdown(t *testing.T) {
 	service := newTestReviewService()
 
@@ -338,8 +376,10 @@ func TestGetTimelineReturnsWorkflowEvents(t *testing.T) {
 甲方：某科技公司
 乙方：某软件公司
 
-付款方式为一次性全款。
-源码归乙方所有。
+项目交付包括源码、文档和部署说明。
+验收期为10个工作日。
+付款安排为首付款、里程碑付款和尾款。
+开具增值税专用发票。
 `,
 	})
 	if err != nil {
@@ -609,7 +649,7 @@ func TestGetAdminOverviewReturnsStats(t *testing.T) {
 		t.Fatalf("CreateReview returned error: %v", err)
 	}
 
-	overview, err := service.GetAdminOverview(context.Background(), 10)
+	overview, err := service.GetAdminOverview(context.Background(), 10, nil)
 	if err != nil {
 		t.Fatalf("GetAdminOverview returned error: %v", err)
 	}
@@ -670,7 +710,7 @@ func TestListHumanReviewQueueReturnsOnlyPendingHumanTasks(t *testing.T) {
 		t.Fatalf("CreateReview returned error: %v", err)
 	}
 
-	queue, err := service.ListHumanReviewQueue(context.Background(), 10)
+	queue, err := service.ListHumanReviewQueue(context.Background(), 10, nil)
 	if err != nil {
 		t.Fatalf("ListHumanReviewQueue returned error: %v", err)
 	}
@@ -691,6 +731,41 @@ func TestListHumanReviewQueueReturnsOnlyPendingHumanTasks(t *testing.T) {
 		if item.Runtime.ResumeAction != domain.ResumeActionSubmitHumanReview {
 			t.Fatalf("expected resume action %s, got %s", domain.ResumeActionSubmitHumanReview, item.Runtime.ResumeAction)
 		}
+	}
+}
+
+func TestGetAdminOverviewFiltersByScope(t *testing.T) {
+	service := newTestReviewService()
+
+	_, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "北区高风险合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		ScopeID:      "north",
+		Content: "甲方：某科技公司\n乙方：某软件公司\n\n付款方式为一次性全款。\n源码归乙方所有。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	_, err = service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "南区 NDA",
+		ContractType: domain.ContractTypeNDA,
+		ScopeID:      "south",
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n保密协议。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	overview, err := service.GetAdminOverview(context.Background(), 10, []string{"north"})
+	if err != nil {
+		t.Fatalf("GetAdminOverview returned error: %v", err)
+	}
+	if overview.StatusCounts.Total != 1 {
+		t.Fatalf("expected one scoped task in overview, got %d", overview.StatusCounts.Total)
+	}
+	if len(overview.RecentItems) != 1 || overview.RecentItems[0].ScopeID != "north" {
+		t.Fatalf("expected only north-scoped overview items, got %#v", overview.RecentItems)
 	}
 }
 

@@ -101,6 +101,8 @@ export interface ContractReviewTask {
   task_id?: string
   root_task_id?: string
   parent_task_id?: string
+  scope_id?: string
+  created_by?: string
   revision?: number
   version?: number
   checkpoint_id?: string
@@ -129,6 +131,7 @@ export interface ReviewTaskSummary {
   task_id: string
   root_task_id?: string
   parent_task_id?: string
+  scope_id?: string
   revision?: number
   version?: number
   contract_name?: string
@@ -217,6 +220,27 @@ export interface LLMModelOption {
 export interface LLMModelListData {
   items: LLMModelOption[]
   count?: number
+}
+
+export interface PromptProfile {
+  agent: SpecialistAgent
+  label: string
+  system_prompt: string
+  review_instructions: string
+  tool_requirements: string
+  max_context_chars: number
+  max_knowledge_snippets: number
+  max_knowledge_chars: number
+  require_external_lookup: boolean
+}
+
+export interface PromptSettings {
+  profiles: PromptProfile[]
+  updated_at?: string
+}
+
+export interface PromptSettingsInput {
+  profiles: PromptProfile[]
 }
 
 export interface CreateReviewTextSubmission {

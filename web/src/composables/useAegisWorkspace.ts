@@ -9,6 +9,7 @@ import {
   getErrorMessage,
   getHealth,
   getLLMSettings,
+  getPromptSettings,
   getReviewRuntime,
   getReviewReport,
   getTaskDetail,
@@ -18,6 +19,7 @@ import {
   listReviewVersions,
   listReviews,
   rerunReview,
+  savePromptSettings,
   saveLLMSettings,
   submitHumanReview,
   type WorkspaceConfig,
@@ -35,6 +37,9 @@ import type {
   LLMProvider,
   LLMSettingsInput,
   LLMSettingsView,
+  PromptProfile,
+  PromptSettings,
+  PromptSettingsInput,
   ReportFormat,
   ReviewAdminOverview,
   ReviewRuntimeState,
@@ -44,6 +49,7 @@ import type {
 
 const BASE_URL_STORAGE_KEY = 'aegis-workspace-base-url'
 const ADMIN_TOKEN_STORAGE_KEY = 'aegis-workspace-admin-token'
+const SCOPE_ID_STORAGE_KEY = 'aegis-workspace-scope-id'
 const DEFAULT_LLM_BASE_URL = 'https://api.openai.com/v1'
 
 interface LLMSettingsFormState {
@@ -126,6 +132,12 @@ export function useAegisWorkspace() {
       import.meta.env.VITE_AEGIS_ACCESS_TOKEN ?? import.meta.env.VITE_AEGIS_ADMIN_TOKEN ?? '',
     ),
   )
+  const scopeId = ref(
+    readStoredValue(
+      SCOPE_ID_STORAGE_KEY,
+      import.meta.env.VITE_AEGIS_SCOPE_ID ?? '',
+    ),
+  )
 
   const health = ref<HealthPayload | null>(null)
   const overview = ref<ReviewAdminOverview | null>(null)
@@ -133,8 +145,11 @@ export function useAegisWorkspace() {
   const knowledgeSnippets = ref<KnowledgeSnippet[]>([])
   const knowledgeSummary = ref<KnowledgeSummary | null>(null)
   const currentLLMSettings = ref<LLMSettingsView | null>(null)
+  const currentPromptSettings = ref<PromptSettings | null>(null)
+  const promptProfiles = ref<PromptProfile[]>([])
   const llmModelOptions = ref<LLMModelOption[]>([])
   const llmSettingsError = ref('')
+  const promptSettingsError = ref('')
   const llmAPIKeyConfigured = ref(false)
   const selectedTask = ref<ContractReviewTask | null>(null)
   const selectedRuntime = ref<ReviewRuntimeState | null>(null)
@@ -178,8 +193,10 @@ export function useAegisWorkspace() {
     recent: false,
     admin: false,
     settings: false,
+    prompts: false,
     models: false,
     saveSettings: false,
+    savePrompts: false,
     knowledge: false,
     create: false,
     detail: false,
@@ -200,6 +217,7 @@ export function useAegisWorkspace() {
   const config = computed<WorkspaceConfig>(() => ({
     baseUrl: baseUrl.value.trim(),
     accessToken: adminToken.value.trim(),
+    scopeId: scopeId.value.trim(),
   }))
 
   const hasAdminToken = computed(() => adminToken.value.trim().length > 0)
@@ -294,6 +312,10 @@ export function useAegisWorkspace() {
       (currentLLMSettings.value.model?.trim() || '') !== llmSettings.model.trim()
     )
   })
+  const promptSettingsDirty = computed(() => {
+    const currentProfiles = currentPromptSettings.value?.profiles ?? []
+    return JSON.stringify(currentProfiles) !== JSON.stringify(promptProfiles.value)
+  })
   const canSaveLLMSettings = computed(() => {
     if (!llmSettingsDirty.value) {
       return false
@@ -304,6 +326,15 @@ export function useAegisWorkspace() {
     }
 
     return hasLLMAccessKey.value && llmSettings.model.trim().length > 0
+  })
+  const canSavePromptSettings = computed(() => {
+    if (!promptSettingsDirty.value || loading.savePrompts) {
+      return false
+    }
+
+    return promptProfiles.value.every((profile) => {
+      return profile.system_prompt.trim().length > 0 && profile.review_instructions.trim().length > 0
+    })
   })
   const canDisableExternalLLM = computed(() => {
     if (!currentLLMSettings.value || loading.saveSettings) {
@@ -477,6 +508,28 @@ export function useAegisWorkspace() {
     llmAPIKeyConfigured.value = Boolean(settings.api_key_configured)
   }
 
+  function clonePromptProfile(profile: PromptProfile): PromptProfile {
+    return {
+      agent: profile.agent,
+      label: profile.label,
+      system_prompt: profile.system_prompt,
+      review_instructions: profile.review_instructions,
+      tool_requirements: profile.tool_requirements,
+      max_context_chars: profile.max_context_chars,
+      max_knowledge_snippets: profile.max_knowledge_snippets,
+      max_knowledge_chars: profile.max_knowledge_chars,
+      require_external_lookup: profile.require_external_lookup,
+    }
+  }
+
+  function applyPromptSettingsView(settings: PromptSettings) {
+    currentPromptSettings.value = {
+      profiles: (settings.profiles ?? []).map(clonePromptProfile),
+      updated_at: settings.updated_at,
+    }
+    promptProfiles.value = (settings.profiles ?? []).map(clonePromptProfile)
+  }
+
   function buildLLMSettingsInput(): LLMSettingsInput {
     const apiKey = llmSettings.apiKey.trim()
     const input: LLMSettingsInput = {
@@ -494,7 +547,13 @@ export function useAegisWorkspace() {
     return input
   }
 
-  async function prepareSettingsPanel() {
+  function buildPromptSettingsInput(): PromptSettingsInput {
+    return {
+      profiles: promptProfiles.value.map(clonePromptProfile),
+    }
+  }
+
+  async function loadLLMSettingsOnly() {
     loading.settings = true
     llmSettingsError.value = ''
 
@@ -514,9 +573,27 @@ export function useAegisWorkspace() {
     }
   }
 
+  async function loadPromptSettingsOnly() {
+    loading.prompts = true
+    promptSettingsError.value = ''
+
+    try {
+      const response = await getPromptSettings(config.value)
+      applyPromptSettingsView(response.data)
+    } catch (error) {
+      promptSettingsError.value = getErrorMessage(error)
+    } finally {
+      loading.prompts = false
+    }
+  }
+
+  async function prepareSettingsPanel() {
+    await Promise.all([loadLLMSettingsOnly(), loadPromptSettingsOnly()])
+  }
+
   async function restoreLLMSettings() {
     if (!currentLLMSettings.value) {
-      await prepareSettingsPanel()
+      await loadLLMSettingsOnly()
       return
     }
 
@@ -529,6 +606,16 @@ export function useAegisWorkspace() {
     }
 
     llmModelOptions.value = []
+  }
+
+  async function restorePromptSettings() {
+    if (!currentPromptSettings.value) {
+      await loadPromptSettingsOnly()
+      return
+    }
+
+    applyPromptSettingsView(currentPromptSettings.value)
+    promptSettingsError.value = ''
   }
 
   async function fetchLLMModels(options?: { silent?: boolean }) {
@@ -581,6 +668,28 @@ export function useAegisWorkspace() {
       notifyError(message)
     } finally {
       loading.saveSettings = false
+    }
+  }
+
+  async function savePromptConfiguration() {
+    if (!canSavePromptSettings.value) {
+      notifyError('请先完善每位专家的提示词和审查要求，再保存设置。')
+      return
+    }
+
+    loading.savePrompts = true
+    promptSettingsError.value = ''
+
+    try {
+      const response = await savePromptSettings(config.value, buildPromptSettingsInput())
+      applyPromptSettingsView(response.data)
+      notifySuccess('提示词设置已保存并立即生效。')
+    } catch (error) {
+      const message = getErrorMessage(error)
+      promptSettingsError.value = message
+      notifyError(message)
+    } finally {
+      loading.savePrompts = false
     }
   }
 
@@ -980,6 +1089,7 @@ export function useAegisWorkspace() {
     baseUrl.value = normalizedBaseUrl
     writeStoredValue(BASE_URL_STORAGE_KEY, normalizedBaseUrl)
     writeStoredValue(ADMIN_TOKEN_STORAGE_KEY, adminToken.value)
+    writeStoredValue(SCOPE_ID_STORAGE_KEY, scopeId.value)
     void refreshWorkspace()
     notifySuccess('连接设置已保存。')
   }
@@ -1073,10 +1183,13 @@ export function useAegisWorkspace() {
     adminError,
     adminToken,
     baseUrl,
+    scopeId,
     canClearSavedLLMAPIKey,
     canDisableExternalLLM,
     canSaveLLMSettings,
+    canSavePromptSettings,
     createError,
+    currentPromptSettings,
     detailError,
     detailOpen,
     fetchLLMModels,
@@ -1110,10 +1223,15 @@ export function useAegisWorkspace() {
     recentTasks,
     refreshWorkspace,
     reviewFilters,
+    promptProfiles,
+    promptSettingsDirty,
+    promptSettingsError,
     saveConnection,
     saveLLMConfiguration,
+    savePromptConfiguration,
     disableExternalLLM,
     restoreLLMSettings,
+    restorePromptSettings,
     selectedTask,
     selectedRuntime,
     startNewVersion,

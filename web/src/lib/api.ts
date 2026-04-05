@@ -12,6 +12,8 @@ import type {
   LLMModelListData,
   LLMSettingsInput,
   LLMSettingsView,
+  PromptSettings,
+  PromptSettingsInput,
   ReportFormat,
   ReviewRuntimeState,
   ReviewReport,
@@ -24,6 +26,7 @@ import type {
 export interface WorkspaceConfig {
   baseUrl: string
   accessToken: string
+  scopeId?: string
 }
 
 export interface ReviewListQuery {
@@ -47,7 +50,7 @@ export interface ReportDownloadPayload {
 function createClient(config: WorkspaceConfig) {
   return axios.create({
     baseURL: config.baseUrl.trim() || undefined,
-    headers: buildAuthHeaders(config.accessToken),
+    headers: buildRequestHeaders(config),
   })
 }
 
@@ -69,6 +72,14 @@ function buildAuthHeaders(accessToken: string): Record<string, string> {
   return {
     Authorization: `Bearer ${accessToken.trim()}`,
   }
+}
+
+function buildRequestHeaders(config: WorkspaceConfig): Record<string, string> {
+  const headers = buildAuthHeaders(config.accessToken)
+  if (config.scopeId?.trim()) {
+    headers['X-Aegis-Scope-ID'] = config.scopeId.trim()
+  }
+  return headers
 }
 
 function buildHeaders(options?: {
@@ -164,6 +175,21 @@ export function listLLMModels(config: WorkspaceConfig, input: LLMSettingsInput) 
   return requestJSON<ApiResponse<LLMModelListData>>(config, {
     url: '/v1/admin/settings/llm/models',
     method: 'POST',
+    data: input,
+  })
+}
+
+export function getPromptSettings(config: WorkspaceConfig) {
+  return requestJSON<ApiResponse<PromptSettings>>(config, {
+    url: '/v1/admin/settings/prompts',
+    method: 'GET',
+  })
+}
+
+export function savePromptSettings(config: WorkspaceConfig, input: PromptSettingsInput) {
+  return requestJSON<ApiResponse<PromptSettings>>(config, {
+    url: '/v1/admin/settings/prompts',
+    method: 'PUT',
     data: input,
   })
 }

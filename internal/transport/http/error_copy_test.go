@@ -176,6 +176,7 @@ func newErrorCopyTestHandler(t *testing.T, workflow service.ReviewWorkflow, know
 		reviewRunner,
 		knowledgeService,
 		nil,
+		nil,
 		AuthConfig{},
 	)
 }

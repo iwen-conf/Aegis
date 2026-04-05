@@ -156,7 +156,7 @@ func TestResumeReviewReturnsRuntimeEnvelope(t *testing.T) {
 }
 
 func TestReviewRoutesRejectMissingTokenWhenConfigured(t *testing.T) {
-	handler, _ := newTestHandler(t, AuthConfig{BearerToken: "secret"})
+	handler, _ := newTestHandler(t, testAuthConfig("secret", domain.AuthRoleSubmitter))
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/reviews?limit=5", "")
 	if resp.StatusCode() != stdhttp.StatusUnauthorized {
@@ -165,7 +165,7 @@ func TestReviewRoutesRejectMissingTokenWhenConfigured(t *testing.T) {
 }
 
 func TestCreateReviewAcceptsBearerTokenWhenConfigured(t *testing.T) {
-	handler, _ := newTestHandler(t, AuthConfig{BearerToken: "secret"})
+	handler, _ := newTestHandler(t, testAuthConfig("secret", domain.AuthRoleSubmitter))
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", `{
 		"contract_name":"标准开发合同",
@@ -205,6 +205,6 @@ func newTestHandler(t *testing.T, authConfig AuthConfig) (*Handler, *service.Rev
 
 	reviewService := service.NewReviewService(engine, taskStore, idempotencyStore, reporter.NewBuilder())
 	reviewRunner := adkrunner.NewReviewRunner(reviewService)
-	handler := NewHandler(observability.NewLogger(), reviewService, reviewRunner, service.NewKnowledgeService(knowledgeLibrary), nil, authConfig)
+	handler := NewHandler(observability.NewLogger(), reviewService, reviewRunner, service.NewKnowledgeService(knowledgeLibrary), nil, nil, authConfig)
 	return handler, reviewService
 }

@@ -27,6 +27,7 @@ type Handler struct {
 	reviewRunner     *adkrunner.ReviewRunner
 	knowledgeService *service.KnowledgeService
 	llmSettings      llmSettingsService
+	promptSettings   promptSettingsService
 	authConfig       AuthConfig
 }
 
@@ -34,6 +35,11 @@ type llmSettingsService interface {
 	Current(ctx context.Context) (domain.LLMSettingsView, error)
 	Save(ctx context.Context, input domain.LLMSettingsInput) (domain.LLMSettingsView, error)
 	ListModels(ctx context.Context, input domain.LLMSettingsInput) ([]domain.LLMModelOption, error)
+}
+
+type promptSettingsService interface {
+	Current(ctx context.Context) (domain.PromptSettings, error)
+	Save(ctx context.Context, input domain.PromptSettingsInput) (domain.PromptSettings, error)
 }
 
 type responseEnvelope struct {
@@ -107,15 +113,20 @@ var trustedClientMessages = map[string]struct{}{
 	"当前内置审查模式不需要读取外部模型列表。":                       {},
 	"请先填写访问密钥，再读取模型列表。":                          {},
 	"当前模型能力暂时不可用，请稍后重试。":                         {},
+	"存在不受支持的专家类型，请仅保留法务、财务和商务专家配置。":              {},
+	"专家提示词配置存在重复，请确保每位专家只保留一份配置。":                {},
+	"每位专家都必须填写系统提示词。":                            {},
+	"每位专家都必须填写审查要求。":                             {},
 }
 
-func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, reviewRunner *adkrunner.ReviewRunner, knowledgeService *service.KnowledgeService, llmSettings llmSettingsService, authConfig AuthConfig) *Handler {
+func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, reviewRunner *adkrunner.ReviewRunner, knowledgeService *service.KnowledgeService, llmSettings llmSettingsService, promptSettings promptSettingsService, authConfig AuthConfig) *Handler {
 	return &Handler{
 		logger:           logger,
 		reviewService:    reviewService,
 		reviewRunner:     reviewRunner,
 		knowledgeService: knowledgeService,
 		llmSettings:      llmSettings,
+		promptSettings:   promptSettings,
 		authConfig:       authConfig,
 	}
 }
@@ -139,6 +150,8 @@ func (h *Handler) Routes(opts ...config.Option) *server.Hertz {
 	adminGroup.GET("/settings/llm", h.handleGetLLMSettings)
 	adminGroup.PUT("/settings/llm", h.handleSaveLLMSettings)
 	adminGroup.POST("/settings/llm/models", h.handleListLLMModels)
+	adminGroup.GET("/settings/prompts", h.handleGetPromptSettings)
+	adminGroup.PUT("/settings/prompts", h.handleSavePromptSettings)
 
 	reviewGroup := root.Group("/v1/reviews", reviewAuthMiddleware(h.authConfig))
 	reviewGroup.GET("", h.handleListReviews)
@@ -165,6 +178,7 @@ func (h *Handler) handleHealth(_ context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) handleAdminOverview(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	limit := 10
 	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
@@ -172,7 +186,7 @@ func (h *Handler) handleAdminOverview(ctx context.Context, c *app.RequestContext
 		}
 	}
 
-	overview, err := h.reviewService.GetAdminOverview(ctx, limit)
+	overview, err := h.reviewService.GetAdminOverview(ctx, limit, principal.AllowedScopeIDs())
 	if err != nil {
 		h.logger.Error("admin.overview_failed", "error", err)
 		writeError(c, consts.StatusBadRequest, "后台总览暂时无法读取，请稍后重试。")
@@ -186,6 +200,7 @@ func (h *Handler) handleAdminOverview(ctx context.Context, c *app.RequestContext
 }
 
 func (h *Handler) handleHumanReviewQueue(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	limit := 20
 	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
@@ -193,7 +208,7 @@ func (h *Handler) handleHumanReviewQueue(ctx context.Context, c *app.RequestCont
 		}
 	}
 
-	items, err := h.reviewService.ListHumanReviewQueue(ctx, limit)
+	items, err := h.reviewService.ListHumanReviewQueue(ctx, limit, principal.AllowedScopeIDs())
 	if err != nil {
 		h.logger.Error("admin.human_review_queue_failed", "error", err)
 		writeError(c, consts.StatusBadRequest, "人工复核队列暂时无法读取，请稍后重试。")
@@ -278,6 +293,50 @@ func (h *Handler) handleListLLMModels(ctx context.Context, c *app.RequestContext
 			"items": items,
 			"count": len(items),
 		},
+	})
+}
+
+func (h *Handler) handleGetPromptSettings(ctx context.Context, c *app.RequestContext) {
+	if h.promptSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前提示词设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	settings, err := h.promptSettings.Current(ctx)
+	if err != nil {
+		h.logger.Error("settings.prompts_current_failed", "error", err)
+		writeError(c, consts.StatusBadRequest, "当前提示词设置暂时无法读取，请稍后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回当前提示词设置。",
+		Data:    settings,
+	})
+}
+
+func (h *Handler) handleSavePromptSettings(ctx context.Context, c *app.RequestContext) {
+	if h.promptSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前提示词设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	var request domain.PromptSettingsInput
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "提示词设置内容无法识别，请检查字段格式后重试。")
+		return
+	}
+
+	settings, err := h.promptSettings.Save(ctx, request)
+	if err != nil {
+		h.logger.Error("settings.prompts_save_failed", "error", err)
+		writeRequestError(c, consts.StatusBadRequest, err, "提示词设置暂时无法保存，请检查内容后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "提示词设置已保存并立即生效。",
+		Data:    settings,
 	})
 }
 
@@ -377,11 +436,19 @@ func (h *Handler) handleImportKnowledge(ctx context.Context, c *app.RequestConte
 }
 
 func (h *Handler) handleCreateReview(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	request, err := parseCreateReviewRequest(c)
 	if err != nil {
 		writeRequestError(c, consts.StatusBadRequest, err, "当前合同暂时无法提交，请检查内容后重试。")
 		return
 	}
+	scopeID, err := resolveRequestedScope(principal)
+	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	request.ScopeID = scopeID
+	request.CreatedBy = principal.DisplayName
 
 	task, runtime, err := h.reviewRunner.Start(ctx, request)
 	if err != nil {
@@ -445,6 +512,7 @@ func parseCreateReviewRequest(c *app.RequestContext) (domain.CreateReviewRequest
 }
 
 func (h *Handler) handleListReviews(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	query := listReviewsQuery{
 		Status:       strings.TrimSpace(c.Query("status")),
 		ContractType: strings.TrimSpace(c.Query("contract_type")),
@@ -460,6 +528,7 @@ func (h *Handler) handleListReviews(ctx context.Context, c *app.RequestContext) 
 	items, err := h.reviewService.ListReviews(ctx, domain.ReviewListFilter{
 		Status:       domain.TaskStatus(query.Status),
 		ContractType: domain.NormalizeContractType(query.ContractType),
+		ScopeIDs:     principal.AllowedScopeIDs(),
 		Query:        query.Query,
 		Limit:        query.Limit,
 	})
@@ -479,9 +548,14 @@ func (h *Handler) handleListReviews(ctx context.Context, c *app.RequestContext) 
 }
 
 func (h *Handler) handleGetReview(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	taskID := c.Param("taskID")
 	task, err := h.reviewService.GetReview(ctx, taskID)
 	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	if err := ensureTaskAccess(principal, task); err != nil {
 		h.writeDomainError(c, err)
 		return
 	}
@@ -494,18 +568,35 @@ func (h *Handler) handleGetReview(ctx context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) handleGetReviewRuntime(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	taskID := c.Param("taskID")
-	runtime, err := h.reviewRunner.Runtime(ctx, taskID)
+	task, err := h.reviewService.GetReview(ctx, taskID)
 	if err != nil {
 		h.writeDomainError(c, err)
 		return
 	}
+	if err := ensureTaskAccess(principal, task); err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	runtime := adkrunner.RuntimeFromTask(task)
 
 	writeJSON(c, consts.StatusOK, runtimeResponseEnvelope("已返回当前任务运行状态。", runtime))
 }
 
 func (h *Handler) handleGetTimeline(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	taskID := c.Param("taskID")
+	task, err := h.reviewService.GetReview(ctx, taskID)
+	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	if err := ensureTaskAccess(principal, task); err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+
 	events, err := h.reviewService.GetTimeline(ctx, taskID)
 	if err != nil {
 		h.writeDomainError(c, err)
@@ -522,7 +613,18 @@ func (h *Handler) handleGetTimeline(ctx context.Context, c *app.RequestContext) 
 }
 
 func (h *Handler) handleListReviewVersions(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	taskID := c.Param("taskID")
+	task, err := h.reviewService.GetReview(ctx, taskID)
+	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	if err := ensureTaskAccess(principal, task); err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+
 	items, err := h.reviewService.ListReviewVersions(ctx, taskID)
 	if err != nil {
 		h.writeDomainError(c, err)
@@ -539,7 +641,18 @@ func (h *Handler) handleListReviewVersions(ctx context.Context, c *app.RequestCo
 }
 
 func (h *Handler) handleGetReport(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	taskID := c.Param("taskID")
+	task, err := h.reviewService.GetReview(ctx, taskID)
+	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	if err := ensureTaskAccess(principal, task); err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+
 	report, err := h.reviewService.GetReport(ctx, taskID)
 	if err != nil {
 		h.writeDomainError(c, err)
@@ -553,7 +666,18 @@ func (h *Handler) handleGetReport(ctx context.Context, c *app.RequestContext) {
 }
 
 func (h *Handler) handleExportReport(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	taskID := c.Param("taskID")
+	task, err := h.reviewService.GetReview(ctx, taskID)
+	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	if err := ensureTaskAccess(principal, task); err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+
 	format := domain.NormalizeReportFormat(c.Query("format"))
 	exported, err := h.reviewService.ExportReport(ctx, taskID, format)
 	if err != nil {
@@ -566,7 +690,22 @@ func (h *Handler) handleExportReport(ctx context.Context, c *app.RequestContext)
 }
 
 func (h *Handler) handleResumeReview(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
+	if !principal.CanResumeReview() {
+		h.writeDomainError(c, domain.ErrAccessDenied)
+		return
+	}
+
 	taskID := c.Param("taskID")
+	task, err := h.reviewService.GetReview(ctx, taskID)
+	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	if err := ensureTaskAccess(principal, task); err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
 
 	var request resumeReviewRequest
 	if err := decodeJSON(c, &request); err != nil {
@@ -575,7 +714,7 @@ func (h *Handler) handleResumeReview(ctx context.Context, c *app.RequestContext)
 	}
 
 	task, runtime, err := h.reviewRunner.Resume(ctx, taskID, domain.ResumeReviewRequest{
-		Reviewer:       request.Reviewer,
+		Reviewer:       resolvedReviewerName(principal, request.Reviewer),
 		Action:         request.Action,
 		Notes:          request.Notes,
 		IdempotencyKey: strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))),
@@ -589,7 +728,17 @@ func (h *Handler) handleResumeReview(ctx context.Context, c *app.RequestContext)
 }
 
 func (h *Handler) handleRerunReview(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
 	taskID := c.Param("taskID")
+	original, err := h.reviewService.GetReview(ctx, taskID)
+	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+	if err := ensureTaskAccess(principal, original); err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
 	task, err := h.reviewService.RerunReview(ctx, taskID, strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))))
 	if err != nil {
 		h.writeDomainError(c, err)
@@ -623,10 +772,64 @@ func (h *Handler) writeDomainError(c *app.RequestContext, err error) {
 		writeError(c, consts.StatusConflict, "当前复核记录已无法继续处理，请重新发起审查。")
 	case errors.Is(err, domain.ErrCheckpointMismatch):
 		writeError(c, consts.StatusConflict, "当前复核记录已失效，请刷新任务后重试。")
+	case errors.Is(err, domain.ErrAccessDenied):
+		writeError(c, consts.StatusForbidden, "当前账号没有访问这份合同的权限。")
+	case errors.Is(err, domain.ErrScopeSelectionNeeded):
+		writeError(c, consts.StatusBadRequest, "当前账号可处理多个业务范围，请先选择本次操作对应的业务范围。")
+	case errors.Is(err, domain.ErrScopeNotAllowed):
+		writeError(c, consts.StatusForbidden, "当前账号不能访问你选择的业务范围。")
 	default:
 		h.logger.Error("review.request_failed", "error", err)
 		writeRequestError(c, consts.StatusBadRequest, err, "当前请求暂时无法处理，请检查内容后重试。")
 	}
+}
+
+func ensureTaskAccess(principal domain.AccessPrincipal, task *domain.ContractReviewTask) error {
+	if task == nil {
+		return domain.ErrReviewTaskNotFound
+	}
+	if principal.IsGlobal() {
+		return nil
+	}
+	if strings.TrimSpace(task.ScopeID) == "" {
+		return domain.ErrAccessDenied
+	}
+	if !principal.CanAccessScope(task.ScopeID) {
+		return domain.ErrAccessDenied
+	}
+	return nil
+}
+
+func resolveRequestedScope(principal domain.AccessPrincipal) (string, error) {
+	if principal.IsGlobal() {
+		return principal.DefaultScopeID(), nil
+	}
+
+	if selected := strings.TrimSpace(principal.SelectedScopeID); selected != "" {
+		if !principal.CanAccessScope(selected) {
+			return "", domain.ErrScopeNotAllowed
+		}
+		return selected, nil
+	}
+
+	allowed := principal.AllowedScopeIDs()
+	if len(allowed) == 1 {
+		return allowed[0], nil
+	}
+	if len(allowed) == 0 {
+		return "", nil
+	}
+	return "", domain.ErrScopeSelectionNeeded
+}
+
+func resolvedReviewerName(principal domain.AccessPrincipal, input string) string {
+	if name := strings.TrimSpace(input); name != "" {
+		return name
+	}
+	if name := strings.TrimSpace(principal.DisplayName); name != "" {
+		return name
+	}
+	return "人工复核"
 }
 
 func decodeJSON(c *app.RequestContext, target any) error {
@@ -720,6 +923,9 @@ func clientErrorMessage(err error, fallback string) string {
 	}
 
 	if _, ok := trustedClientMessages[message]; ok {
+		return message
+	}
+	if strings.HasPrefix(message, "提示词配置缺少 ") {
 		return message
 	}
 

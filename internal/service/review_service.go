@@ -58,6 +58,8 @@ func (s *ReviewService) CreateReview(ctx context.Context, request domain.CreateR
 	task := &domain.ContractReviewTask{
 		TaskID:       newTaskID(),
 		RootTaskID:   "",
+		ScopeID:      strings.TrimSpace(request.ScopeID),
+		CreatedBy:    strings.TrimSpace(request.CreatedBy),
 		Revision:     1,
 		ContractName: strings.TrimSpace(request.ContractName),
 		ContractType: request.ContractType,
@@ -122,6 +124,8 @@ func (s *ReviewService) RerunReview(ctx context.Context, taskID, idempotencyKey 
 		TaskID:       newTaskID(),
 		RootTaskID:   rootTaskID,
 		ParentTaskID: original.TaskID,
+		ScopeID:      original.ScopeID,
+		CreatedBy:    original.CreatedBy,
 		Revision:     max(original.Revision+1, 2),
 		ContractName: original.ContractName,
 		ContractType: original.ContractType,
@@ -175,7 +179,7 @@ func (s *ReviewService) GetReport(ctx context.Context, taskID string) (*domain.R
 	return task.Report, nil
 }
 
-func (s *ReviewService) GetAdminOverview(ctx context.Context, limit int) (*domain.ReviewAdminOverview, error) {
+func (s *ReviewService) GetAdminOverview(ctx context.Context, limit int, scopeIDs []string) (*domain.ReviewAdminOverview, error) {
 	recentLimit := limit
 	if recentLimit <= 0 {
 		recentLimit = 10
@@ -184,19 +188,25 @@ func (s *ReviewService) GetAdminOverview(ctx context.Context, limit int) (*domai
 		recentLimit = 50
 	}
 
-	allItems, err := s.tasks.List(ctx, domain.ReviewListFilter{})
+	allItems, err := s.tasks.List(ctx, domain.ReviewListFilter{
+		ScopeIDs: append([]string(nil), scopeIDs...),
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	recentItems, err := s.tasks.List(ctx, domain.ReviewListFilter{Limit: recentLimit})
+	recentItems, err := s.tasks.List(ctx, domain.ReviewListFilter{
+		Limit:    recentLimit,
+		ScopeIDs: append([]string(nil), scopeIDs...),
+	})
 	if err != nil {
 		return nil, err
 	}
 
 	humanQueue, err := s.tasks.List(ctx, domain.ReviewListFilter{
-		Status: domain.TaskStatusAwaitingHumanReview,
-		Limit:  recentLimit,
+		Status:   domain.TaskStatusAwaitingHumanReview,
+		Limit:    recentLimit,
+		ScopeIDs: append([]string(nil), scopeIDs...),
 	})
 	if err != nil {
 		return nil, err
@@ -247,10 +257,11 @@ func (s *ReviewService) ListReviews(ctx context.Context, filter domain.ReviewLis
 	return summaries, nil
 }
 
-func (s *ReviewService) ListHumanReviewQueue(ctx context.Context, limit int) ([]domain.ReviewTaskSummary, error) {
+func (s *ReviewService) ListHumanReviewQueue(ctx context.Context, limit int, scopeIDs []string) ([]domain.ReviewTaskSummary, error) {
 	return s.ListReviews(ctx, domain.ReviewListFilter{
-		Status: domain.TaskStatusAwaitingHumanReview,
-		Limit:  limit,
+		Status:   domain.TaskStatusAwaitingHumanReview,
+		Limit:    limit,
+		ScopeIDs: append([]string(nil), scopeIDs...),
 	})
 }
 

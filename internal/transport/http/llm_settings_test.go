@@ -19,6 +19,12 @@ type stubLLMSettingsService struct {
 	lastInput domain.LLMSettingsInput
 }
 
+type stubPromptSettingsService struct {
+	current   domain.PromptSettings
+	saved     domain.PromptSettings
+	lastInput domain.PromptSettingsInput
+}
+
 func (s *stubLLMSettingsService) Current(context.Context) (domain.LLMSettingsView, error) {
 	return s.current, nil
 }
@@ -33,6 +39,15 @@ func (s *stubLLMSettingsService) ListModels(_ context.Context, input domain.LLMS
 	return s.models, nil
 }
 
+func (s *stubPromptSettingsService) Current(context.Context) (domain.PromptSettings, error) {
+	return s.current, nil
+}
+
+func (s *stubPromptSettingsService) Save(_ context.Context, input domain.PromptSettingsInput) (domain.PromptSettings, error) {
+	s.lastInput = input
+	return s.saved, nil
+}
+
 func TestHandleGetLLMSettingsReturnsCurrentSettings(t *testing.T) {
 	handler := NewHandler(observability.NewLogger(), nil, nil, nil, &stubLLMSettingsService{
 		current: domain.LLMSettingsView{
@@ -41,7 +56,7 @@ func TestHandleGetLLMSettingsReturnsCurrentSettings(t *testing.T) {
 			Model:            "gpt-test",
 			APIKeyConfigured: true,
 		},
-	}, AuthConfig{})
+	}, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/admin/settings/llm", "")
 	if resp.StatusCode() != stdhttp.StatusOK {
@@ -69,7 +84,7 @@ func TestHandleSaveLLMSettingsPassesAPIKeyFlags(t *testing.T) {
 			APIKeyConfigured: true,
 		},
 	}
-	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, AuthConfig{})
+	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodPut, "/v1/admin/settings/llm", `{
 		"provider":"openai_compatible",
@@ -95,7 +110,7 @@ func TestHandleSaveLLMSettingsPassesClearAPIKeyFlag(t *testing.T) {
 			APIKeyConfigured: false,
 		},
 	}
-	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, AuthConfig{})
+	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodPut, "/v1/admin/settings/llm", `{
 		"provider":"rulebased",
@@ -115,7 +130,7 @@ func TestHandleSaveLLMSettingsPassesClearAPIKeyFlag(t *testing.T) {
 func TestHandleListLLMModelsReturnsOptions(t *testing.T) {
 	handler := NewHandler(observability.NewLogger(), nil, nil, nil, &stubLLMSettingsService{
 		models: []domain.LLMModelOption{{ID: "gpt-4.1"}, {ID: "gpt-4o-mini"}},
-	}, AuthConfig{})
+	}, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/admin/settings/llm/models", `{
 		"provider":"openai_compatible",
