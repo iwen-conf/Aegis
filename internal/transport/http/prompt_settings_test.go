@@ -24,7 +24,7 @@ func TestHandleGetPromptSettingsReturnsCurrentSettings(t *testing.T) {
 				},
 			},
 		},
-	}, AuthConfig{})
+	}, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/admin/settings/prompts", "")
 	if resp.StatusCode() != stdhttp.StatusOK {
@@ -58,7 +58,7 @@ func TestHandleSavePromptSettingsPassesProfiles(t *testing.T) {
 		},
 	}
 
-	handler := NewHandler(observability.NewLogger(), nil, nil, nil, nil, service, AuthConfig{})
+	handler := NewHandler(observability.NewLogger(), nil, nil, nil, nil, service, nil, AuthConfig{})
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodPut, "/v1/admin/settings/prompts", `{
 		"profiles":[
 			{

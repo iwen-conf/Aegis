@@ -14,6 +14,10 @@ export type KnowledgeCategory = 'clause' | 'precedent'
 export type HumanReviewAction = 'approved' | 'needs_changes' | 'rejected'
 export type ReportFormat = 'json' | 'markdown'
 export type LLMProvider = 'rulebased' | 'openai_compatible'
+export type RetrieverProvider = 'embedded' | 'file' | 'postgres' | 'vectorstore'
+export type RetrieverStrategy = 'lexical' | 'vector' | 'hybrid'
+export type VectorEmbeddingProvider = 'hash' | 'openai_compatible'
+export type VectorIndexBackend = 'memory' | 'qdrant'
 
 export interface ApiMessageResponse {
   message: string
@@ -241,6 +245,75 @@ export interface PromptSettings {
 
 export interface PromptSettingsInput {
   profiles: PromptProfile[]
+}
+
+export interface RetrieverSettingsView {
+  provider: RetrieverProvider
+  strategy: RetrieverStrategy
+  result_limit: number
+  candidate_limit: number
+  vector_embedding_provider: VectorEmbeddingProvider
+  vector_embedding_base_url: string
+  vector_embedding_model: string
+  vector_embedding_dimensions: number
+  vector_embedding_timeout_seconds: number
+  vector_embedding_api_key_configured: boolean
+  vector_index_backend: VectorIndexBackend
+  vector_qdrant_base_url: string
+  vector_qdrant_collection: string
+  vector_qdrant_timeout_seconds: number
+  vector_qdrant_api_key_configured: boolean
+}
+
+export interface RetrieverSettingsInput {
+  provider: RetrieverProvider
+  strategy: RetrieverStrategy
+  result_limit: number
+  candidate_limit: number
+  vector_embedding_provider: VectorEmbeddingProvider
+  vector_embedding_base_url: string
+  vector_embedding_api_key?: string
+  vector_embedding_model: string
+  vector_embedding_dimensions: number
+  vector_embedding_timeout_seconds: number
+  keep_existing_vector_embedding_api_key?: boolean
+  clear_vector_embedding_api_key?: boolean
+  vector_index_backend: VectorIndexBackend
+  vector_qdrant_base_url: string
+  vector_qdrant_api_key?: string
+  vector_qdrant_collection: string
+  vector_qdrant_timeout_seconds: number
+  keep_existing_vector_qdrant_api_key?: boolean
+  clear_vector_qdrant_api_key?: boolean
+}
+
+export interface RetrieverDiagnosticCheck {
+  name: string
+  status: 'ok' | 'warning' | 'error' | string
+  message: string
+  suggestion?: string
+}
+
+export interface RetrieverDiagnosticsView {
+  provider: RetrieverProvider
+  overall_status: 'ok' | 'warning' | 'error' | string
+  checks: RetrieverDiagnosticCheck[]
+  checked_at?: string
+}
+
+export interface RetrieverProbeView {
+  recommended_settings: RetrieverSettingsView
+  checks: RetrieverDiagnosticCheck[]
+  checked_at?: string
+}
+
+export interface RetrieverOption {
+  id: string
+}
+
+export interface RetrieverOptionListData {
+  items: RetrieverOption[]
+  count?: number
 }
 
 export interface CreateReviewTextSubmission {

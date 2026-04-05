@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS review_tasks (
 );`
 
 type TaskStore struct {
-	pool *pgxpool.Pool
+	pool pgxPool
 }
 
 func NewTaskStore(ctx context.Context, dsn string, autoMigrate bool) (*TaskStore, error) {

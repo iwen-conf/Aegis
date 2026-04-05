@@ -15,6 +15,11 @@ import type {
   PromptSettings,
   PromptSettingsInput,
   ReportFormat,
+  RetrieverDiagnosticsView,
+  RetrieverOptionListData,
+  RetrieverProbeView,
+  RetrieverSettingsInput,
+  RetrieverSettingsView,
   ReviewRuntimeState,
   ReviewReport,
   ReviewAdminOverview,
@@ -190,6 +195,53 @@ export function savePromptSettings(config: WorkspaceConfig, input: PromptSetting
   return requestJSON<ApiResponse<PromptSettings>>(config, {
     url: '/v1/admin/settings/prompts',
     method: 'PUT',
+    data: input,
+  })
+}
+
+export function getRetrieverSettings(config: WorkspaceConfig) {
+  return requestJSON<ApiResponse<RetrieverSettingsView>>(config, {
+    url: '/v1/admin/settings/retriever',
+    method: 'GET',
+  })
+}
+
+export function saveRetrieverSettings(config: WorkspaceConfig, input: RetrieverSettingsInput) {
+  return requestJSON<ApiResponse<RetrieverSettingsView>>(config, {
+    url: '/v1/admin/settings/retriever',
+    method: 'PUT',
+    data: input,
+  })
+}
+
+export function testRetrieverSettings(config: WorkspaceConfig, input: RetrieverSettingsInput) {
+  return requestJSON<ApiResponse<RetrieverDiagnosticsView>>(config, {
+    url: '/v1/admin/settings/retriever/test',
+    method: 'POST',
+    data: input,
+  })
+}
+
+export function probeRetrieverSettings(config: WorkspaceConfig, input: RetrieverSettingsInput) {
+  return requestJSON<ApiResponse<RetrieverProbeView>>(config, {
+    url: '/v1/admin/settings/retriever/probe',
+    method: 'POST',
+    data: input,
+  })
+}
+
+export function listRetrieverEmbeddingModels(config: WorkspaceConfig, input: RetrieverSettingsInput) {
+  return requestJSON<ApiResponse<RetrieverOptionListData>>(config, {
+    url: '/v1/admin/settings/retriever/models',
+    method: 'POST',
+    data: input,
+  })
+}
+
+export function listRetrieverCollections(config: WorkspaceConfig, input: RetrieverSettingsInput) {
+  return requestJSON<ApiResponse<RetrieverOptionListData>>(config, {
+    url: '/v1/admin/settings/retriever/collections',
+    method: 'POST',
     data: input,
   })
 }

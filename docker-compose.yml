@@ -24,6 +24,20 @@ services:
       AEGIS_LLM_TIMEOUT: "${AEGIS_LLM_TIMEOUT:-30s}"
       AEGIS_RETRIEVER_PROVIDER: "${AEGIS_RETRIEVER_PROVIDER:-embedded}"
       AEGIS_KNOWLEDGE_FILE: "${AEGIS_KNOWLEDGE_FILE:-config/knowledge/default.json}"
+      AEGIS_RETRIEVER_RESULT_LIMIT: "${AEGIS_RETRIEVER_RESULT_LIMIT:-6}"
+      AEGIS_RETRIEVER_CANDIDATE_LIMIT: "${AEGIS_RETRIEVER_CANDIDATE_LIMIT:-80}"
+      AEGIS_RETRIEVER_STRATEGY: "${AEGIS_RETRIEVER_STRATEGY:-hybrid}"
+      AEGIS_VECTOR_EMBEDDING_PROVIDER: "${AEGIS_VECTOR_EMBEDDING_PROVIDER:-hash}"
+      AEGIS_VECTOR_EMBEDDING_BASE_URL: "${AEGIS_VECTOR_EMBEDDING_BASE_URL:-https://api.openai.com/v1}"
+      AEGIS_VECTOR_EMBEDDING_API_KEY: "${AEGIS_VECTOR_EMBEDDING_API_KEY:-}"
+      AEGIS_VECTOR_EMBEDDING_MODEL: "${AEGIS_VECTOR_EMBEDDING_MODEL:-}"
+      AEGIS_VECTOR_EMBEDDING_DIMENSIONS: "${AEGIS_VECTOR_EMBEDDING_DIMENSIONS:-128}"
+      AEGIS_VECTOR_EMBEDDING_TIMEOUT: "${AEGIS_VECTOR_EMBEDDING_TIMEOUT:-15s}"
+      AEGIS_VECTOR_INDEX_BACKEND: "${AEGIS_VECTOR_INDEX_BACKEND:-memory}"
+      AEGIS_VECTOR_QDRANT_BASE_URL: "${AEGIS_VECTOR_QDRANT_BASE_URL:-http://qdrant:6333}"
+      AEGIS_VECTOR_QDRANT_API_KEY: "${AEGIS_VECTOR_QDRANT_API_KEY:-}"
+      AEGIS_VECTOR_QDRANT_COLLECTION: "${AEGIS_VECTOR_QDRANT_COLLECTION:-aegis_knowledge}"
+      AEGIS_VECTOR_QDRANT_TIMEOUT: "${AEGIS_VECTOR_QDRANT_TIMEOUT:-10s}"
       AEGIS_BEARER_TOKEN: "${AEGIS_BEARER_TOKEN:-}"
       AEGIS_ADMIN_BEARER_TOKEN: "${AEGIS_ADMIN_BEARER_TOKEN:-}"
     depends_on:
@@ -31,6 +45,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      qdrant:
+        condition: service_started
 
   postgres:
     image: postgres:17-alpine
@@ -64,6 +80,16 @@ services:
       timeout: 5s
       retries: 20
 
+  qdrant:
+    image: qdrant/qdrant:v1.15.3
+    container_name: aegis-qdrant
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
 volumes:
   postgres_data:
   redis_data:
+  qdrant_data:

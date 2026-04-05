@@ -50,3 +50,75 @@ func TestTaskStoreRejectsStaleVersion(t *testing.T) {
 		t.Fatalf("expected version conflict, got %v", err)
 	}
 }
+
+func TestTaskStoreListFiltersByScopeAndCheckpointLifecycle(t *testing.T) {
+	taskStore := NewTaskStore()
+	checkpointStore := NewCheckpointStore()
+
+	northTask := &domain.ContractReviewTask{
+		TaskID:       "task_north",
+		RootTaskID:   "task_north",
+		ScopeID:      "north",
+		Revision:     1,
+		ContractName: "北区合同",
+		ContractType: domain.ContractTypeNDA,
+		Status:       domain.TaskStatusCompleted,
+		CurrentStage: domain.StageReport,
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
+	}
+	southTask := &domain.ContractReviewTask{
+		TaskID:       "task_south",
+		RootTaskID:   "task_south",
+		ScopeID:      "south",
+		Revision:     1,
+		ContractName: "南区合同",
+		ContractType: domain.ContractTypeNDA,
+		Status:       domain.TaskStatusAwaitingHumanReview,
+		CurrentStage: domain.StageHumanReview,
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now().Add(time.Second),
+	}
+
+	for _, task := range []*domain.ContractReviewTask{northTask, southTask} {
+		if err := taskStore.Save(context.Background(), task); err != nil {
+			t.Fatalf("Save returned error: %v", err)
+		}
+	}
+
+	items, err := taskStore.List(context.Background(), domain.ReviewListFilter{
+		ScopeIDs: []string{"south"},
+		Limit:    10,
+	})
+	if err != nil {
+		t.Fatalf("List returned error: %v", err)
+	}
+	if len(items) != 1 || items[0].TaskID != "task_south" {
+		t.Fatalf("expected one south-scoped task, got %#v", items)
+	}
+
+	checkpoint := &domain.ReviewCheckpoint{
+		CheckpointID: "checkpoint_001",
+		TaskID:       "task_south",
+		CreatedAt:    time.Now(),
+	}
+	if err := checkpointStore.Save(context.Background(), checkpoint); err != nil {
+		t.Fatalf("checkpoint Save returned error: %v", err)
+	}
+	if err := checkpointStore.SetGraph(context.Background(), checkpoint.CheckpointID, []byte("graph-state")); err != nil {
+		t.Fatalf("SetGraph returned error: %v", err)
+	}
+	if _, err := checkpointStore.Get(context.Background(), checkpoint.CheckpointID); err != nil {
+		t.Fatalf("checkpoint Get returned error: %v", err)
+	}
+	graph, ok, err := checkpointStore.GetGraph(context.Background(), checkpoint.CheckpointID)
+	if err != nil || !ok || string(graph) != "graph-state" {
+		t.Fatalf("expected graph state to round-trip, got ok=%t err=%v graph=%q", ok, err, string(graph))
+	}
+	if err := checkpointStore.Delete(context.Background(), checkpoint.CheckpointID); err != nil {
+		t.Fatalf("Delete returned error: %v", err)
+	}
+	if _, err := checkpointStore.Get(context.Background(), checkpoint.CheckpointID); err != domain.ErrCheckpointNotFound {
+		t.Fatalf("expected ErrCheckpointNotFound after delete, got %v", err)
+	}
+}

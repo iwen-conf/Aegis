@@ -7,13 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/cloudwego/eino/components/tool"
 	toolutils "github.com/cloudwego/eino/components/tool/utils"
 
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/retriever"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 )
 
@@ -68,7 +68,7 @@ func newKnowledgeLookupTool(
 		"knowledge_lookup",
 		"Read the most relevant internal policy clauses and precedent snippets for the current contract question before reaching a conclusion.",
 		func(_ context.Context, input knowledgeLookupInput) (knowledgeLookupOutput, error) {
-			snippets := rerankKnowledgeSnippets(input.Topic, agent, append(append([]domain.KnowledgeSnippet(nil), clauses...), precedents...), profile)
+			snippets := retriever.BuildKnowledgeContext(input.Topic, agent, append(append([]domain.KnowledgeSnippet(nil), clauses...), precedents...), profile.MaxKnowledgeSnippets, profile.MaxKnowledgeChars)
 			items := make([]knowledgeLookupItem, 0, len(snippets))
 			for _, snippet := range snippets {
 				items = append(items, knowledgeLookupItem{
@@ -159,51 +159,4 @@ func (c *externalReferenceClient) Lookup(ctx context.Context, topic string) (ext
 		Summary: strings.TrimSpace(parsed.Summary),
 		Items:   parsed.Items,
 	}, nil
-}
-
-func rerankKnowledgeSnippets(query string, agent domain.SpecialistAgent, snippets []domain.KnowledgeSnippet, profile domain.PromptProfile) []domain.KnowledgeSnippet {
-	if len(snippets) == 0 {
-		return nil
-	}
-
-	type scoredSnippet struct {
-		Snippet domain.KnowledgeSnippet
-		Score   int
-	}
-
-	keywords := append(agentKeywords(agent), extractKeywords(query)...)
-	scored := make([]scoredSnippet, 0, len(snippets))
-	for _, snippet := range snippets {
-		score := scoreText(snippet.Title+" "+snippet.Summary+" "+snippet.Content+" "+strings.Join(snippet.Tags, " "), keywords)
-		if score == 0 {
-			score = 1
-		}
-		scored = append(scored, scoredSnippet{
-			Snippet: snippet,
-			Score:   score,
-		})
-	}
-
-	sort.SliceStable(scored, func(i, j int) bool {
-		if scored[i].Score == scored[j].Score {
-			return scored[i].Snippet.ID < scored[j].Snippet.ID
-		}
-		return scored[i].Score > scored[j].Score
-	})
-
-	result := make([]domain.KnowledgeSnippet, 0, min(profile.MaxKnowledgeSnippets, len(scored)))
-	used := 0
-	for _, item := range scored {
-		entrySize := len(item.Snippet.Title) + len(item.Snippet.Summary) + len(item.Snippet.Content)
-		if len(result) > 0 && used+entrySize > profile.MaxKnowledgeChars {
-			break
-		}
-		result = append(result, item.Snippet)
-		used += entrySize
-		if len(result) == profile.MaxKnowledgeSnippets {
-			break
-		}
-	}
-
-	return result
 }

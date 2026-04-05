@@ -181,6 +181,99 @@ func TestCreateReviewAcceptsBearerTokenWhenConfigured(t *testing.T) {
 	}
 }
 
+func TestCreateReviewRequiresScopeSelectionForMultiScopePrincipal(t *testing.T) {
+	handler, _ := newTestHandler(t, testAuthConfig("secret", domain.AuthRoleSubmitter, "north", "south"))
+
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", `{
+		"contract_name":"标准开发合同",
+		"contract_type":"software_development_agreement",
+		"content":"甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码、文档和部署说明。"
+	}`,
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "Authorization", Value: "Bearer secret"},
+	)
+
+	if resp.StatusCode() != stdhttp.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode())
+	}
+}
+
+func TestCreateReviewPersistsSelectedScope(t *testing.T) {
+	handler, _ := newTestHandler(t, testAuthConfig("secret", domain.AuthRoleSubmitter, "north", "south"))
+
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", `{
+		"contract_name":"标准开发合同",
+		"contract_type":"software_development_agreement",
+		"content":"甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码、文档和部署说明。"
+	}`,
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "Authorization", Value: "Bearer secret"},
+		ut.Header{Key: scopeHeaderName, Value: "south"},
+	)
+
+	if resp.StatusCode() != stdhttp.StatusCreated {
+		t.Fatalf("expected status 201, got %d", resp.StatusCode())
+	}
+
+	var response struct {
+		Data domain.ContractReviewTask `json:"data"`
+	}
+	if err := json.Unmarshal(resp.Body(), &response); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if response.Data.ScopeID != "south" {
+		t.Fatalf("expected scope south, got %q", response.Data.ScopeID)
+	}
+}
+
+func TestGetReviewRejectsCrossScopeAccess(t *testing.T) {
+	handler, reviewService := newTestHandler(t, testAuthConfig("secret", domain.AuthRoleSubmitter, "north"))
+
+	task, err := reviewService.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "南区合同",
+		ContractType: domain.ContractTypeNDA,
+		ScopeID:      "south",
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n保密协议。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/reviews/"+task.TaskID, "",
+		ut.Header{Key: "Authorization", Value: "Bearer secret"},
+	)
+
+	if resp.StatusCode() != stdhttp.StatusForbidden {
+		t.Fatalf("expected status 403, got %d", resp.StatusCode())
+	}
+}
+
+func TestResumeReviewRequiresReviewerOrAdminRole(t *testing.T) {
+	handler, reviewService := newTestHandler(t, testAuthConfig("secret", domain.AuthRoleSubmitter, "north"))
+
+	task, err := reviewService.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "北区高风险合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		ScopeID:      "north",
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n付款方式为一次性全款。\n源码归乙方所有。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews/"+task.TaskID+"/resume", `{
+		"action":"approved",
+		"notes":"同意"
+	}`,
+		ut.Header{Key: "Content-Type", Value: "application/json"},
+		ut.Header{Key: "Authorization", Value: "Bearer secret"},
+	)
+
+	if resp.StatusCode() != stdhttp.StatusForbidden {
+		t.Fatalf("expected status 403, got %d", resp.StatusCode())
+	}
+}
+
 func newTestHandler(t *testing.T, authConfig AuthConfig) (*Handler, *service.ReviewService) {
 	t.Helper()
 
@@ -205,6 +298,6 @@ func newTestHandler(t *testing.T, authConfig AuthConfig) (*Handler, *service.Rev
 
 	reviewService := service.NewReviewService(engine, taskStore, idempotencyStore, reporter.NewBuilder())
 	reviewRunner := adkrunner.NewReviewRunner(reviewService)
-	handler := NewHandler(observability.NewLogger(), reviewService, reviewRunner, service.NewKnowledgeService(knowledgeLibrary), nil, nil, authConfig)
+	handler := NewHandler(observability.NewLogger(), reviewService, reviewRunner, service.NewKnowledgeService(knowledgeLibrary), nil, nil, nil, authConfig)
 	return handler, reviewService
 }

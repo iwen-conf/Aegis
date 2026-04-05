@@ -25,6 +25,16 @@ type stubPromptSettingsService struct {
 	lastInput domain.PromptSettingsInput
 }
 
+type stubRetrieverSettingsService struct {
+	current     domain.RetrieverSettingsView
+	saved       domain.RetrieverSettingsView
+	lastInput   domain.RetrieverSettingsInput
+	diagnostics domain.RetrieverDiagnosticsView
+	probe       domain.RetrieverProbeView
+	models      []domain.RetrieverOption
+	collections []domain.RetrieverOption
+}
+
 func (s *stubLLMSettingsService) Current(context.Context) (domain.LLMSettingsView, error) {
 	return s.current, nil
 }
@@ -48,6 +58,35 @@ func (s *stubPromptSettingsService) Save(_ context.Context, input domain.PromptS
 	return s.saved, nil
 }
 
+func (s *stubRetrieverSettingsService) Current(context.Context) (domain.RetrieverSettingsView, error) {
+	return s.current, nil
+}
+
+func (s *stubRetrieverSettingsService) Save(_ context.Context, input domain.RetrieverSettingsInput) (domain.RetrieverSettingsView, error) {
+	s.lastInput = input
+	return s.saved, nil
+}
+
+func (s *stubRetrieverSettingsService) TestConnection(_ context.Context, input domain.RetrieverSettingsInput) (domain.RetrieverDiagnosticsView, error) {
+	s.lastInput = input
+	return s.diagnostics, nil
+}
+
+func (s *stubRetrieverSettingsService) SuggestDefaults(_ context.Context, input domain.RetrieverSettingsInput) (domain.RetrieverProbeView, error) {
+	s.lastInput = input
+	return s.probe, nil
+}
+
+func (s *stubRetrieverSettingsService) ListEmbeddingModels(_ context.Context, input domain.RetrieverSettingsInput) ([]domain.RetrieverOption, error) {
+	s.lastInput = input
+	return s.models, nil
+}
+
+func (s *stubRetrieverSettingsService) ListQdrantCollections(_ context.Context, input domain.RetrieverSettingsInput) ([]domain.RetrieverOption, error) {
+	s.lastInput = input
+	return s.collections, nil
+}
+
 func TestHandleGetLLMSettingsReturnsCurrentSettings(t *testing.T) {
 	handler := NewHandler(observability.NewLogger(), nil, nil, nil, &stubLLMSettingsService{
 		current: domain.LLMSettingsView{
@@ -56,7 +95,7 @@ func TestHandleGetLLMSettingsReturnsCurrentSettings(t *testing.T) {
 			Model:            "gpt-test",
 			APIKeyConfigured: true,
 		},
-	}, nil, AuthConfig{})
+	}, nil, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/admin/settings/llm", "")
 	if resp.StatusCode() != stdhttp.StatusOK {
@@ -84,7 +123,7 @@ func TestHandleSaveLLMSettingsPassesAPIKeyFlags(t *testing.T) {
 			APIKeyConfigured: true,
 		},
 	}
-	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, nil, AuthConfig{})
+	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, nil, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodPut, "/v1/admin/settings/llm", `{
 		"provider":"openai_compatible",
@@ -110,7 +149,7 @@ func TestHandleSaveLLMSettingsPassesClearAPIKeyFlag(t *testing.T) {
 			APIKeyConfigured: false,
 		},
 	}
-	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, nil, AuthConfig{})
+	handler := NewHandler(observability.NewLogger(), nil, nil, nil, service, nil, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodPut, "/v1/admin/settings/llm", `{
 		"provider":"rulebased",
@@ -130,7 +169,7 @@ func TestHandleSaveLLMSettingsPassesClearAPIKeyFlag(t *testing.T) {
 func TestHandleListLLMModelsReturnsOptions(t *testing.T) {
 	handler := NewHandler(observability.NewLogger(), nil, nil, nil, &stubLLMSettingsService{
 		models: []domain.LLMModelOption{{ID: "gpt-4.1"}, {ID: "gpt-4o-mini"}},
-	}, nil, AuthConfig{})
+	}, nil, nil, AuthConfig{})
 
 	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/admin/settings/llm/models", `{
 		"provider":"openai_compatible",

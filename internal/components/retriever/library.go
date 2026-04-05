@@ -14,31 +14,42 @@ type Library struct {
 	clauses    []domain.KnowledgeSnippet
 	precedents []domain.KnowledgeSnippet
 	updatedAt  time.Time
+	options    Options
 }
 
 func NewLibrary() *Library {
 	catalog := DefaultCatalog()
-	return NewLibraryFromCatalog(catalog)
+	return NewLibraryFromCatalogWithOptions(catalog, Options{})
 }
 
 func NewLibraryFromCatalog(catalog domain.KnowledgeCatalog) *Library {
+	return NewLibraryFromCatalogWithOptions(catalog, Options{})
+}
+
+func NewLibraryWithOptions(options Options) *Library {
+	catalog := DefaultCatalog()
+	return NewLibraryFromCatalogWithOptions(catalog, options)
+}
+
+func NewLibraryFromCatalogWithOptions(catalog domain.KnowledgeCatalog, options Options) *Library {
 	return &Library{
 		clauses:    append([]domain.KnowledgeSnippet(nil), catalog.Clauses...),
 		precedents: append([]domain.KnowledgeSnippet(nil), catalog.Precedents...),
 		updatedAt:  time.Now(),
+		options:    NormalizeOptions(options),
 	}
 }
 
 func (l *Library) RetrieveClauses(_ context.Context, task *domain.ContractReviewTask, agent domain.SpecialistAgent) ([]domain.KnowledgeSnippet, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	return filterSnippets(task, agent, l.clauses), nil
+	return SelectRelevantSnippets(task.OriginalText, agent, l.clauses, l.options.ResultLimit), nil
 }
 
 func (l *Library) RetrievePrecedents(_ context.Context, task *domain.ContractReviewTask, agent domain.SpecialistAgent) ([]domain.KnowledgeSnippet, error) {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	return filterSnippets(task, agent, l.precedents), nil
+	return SelectRelevantSnippets(task.OriginalText, agent, l.precedents, l.options.ResultLimit), nil
 }
 
 func (l *Library) ListKnowledge(_ context.Context, filter domain.KnowledgeListFilter) ([]domain.KnowledgeSnippet, error) {

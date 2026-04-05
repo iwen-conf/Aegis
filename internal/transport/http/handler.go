@@ -22,13 +22,14 @@ import (
 )
 
 type Handler struct {
-	logger           *observability.Logger
-	reviewService    *service.ReviewService
-	reviewRunner     *adkrunner.ReviewRunner
-	knowledgeService *service.KnowledgeService
-	llmSettings      llmSettingsService
-	promptSettings   promptSettingsService
-	authConfig       AuthConfig
+	logger            *observability.Logger
+	reviewService     *service.ReviewService
+	reviewRunner      *adkrunner.ReviewRunner
+	knowledgeService  *service.KnowledgeService
+	llmSettings       llmSettingsService
+	promptSettings    promptSettingsService
+	retrieverSettings retrieverSettingsService
+	authConfig        AuthConfig
 }
 
 type llmSettingsService interface {
@@ -40,6 +41,15 @@ type llmSettingsService interface {
 type promptSettingsService interface {
 	Current(ctx context.Context) (domain.PromptSettings, error)
 	Save(ctx context.Context, input domain.PromptSettingsInput) (domain.PromptSettings, error)
+}
+
+type retrieverSettingsService interface {
+	Current(ctx context.Context) (domain.RetrieverSettingsView, error)
+	Save(ctx context.Context, input domain.RetrieverSettingsInput) (domain.RetrieverSettingsView, error)
+	TestConnection(ctx context.Context, input domain.RetrieverSettingsInput) (domain.RetrieverDiagnosticsView, error)
+	SuggestDefaults(ctx context.Context, input domain.RetrieverSettingsInput) (domain.RetrieverProbeView, error)
+	ListEmbeddingModels(ctx context.Context, input domain.RetrieverSettingsInput) ([]domain.RetrieverOption, error)
+	ListQdrantCollections(ctx context.Context, input domain.RetrieverSettingsInput) ([]domain.RetrieverOption, error)
 }
 
 type responseEnvelope struct {
@@ -117,17 +127,19 @@ var trustedClientMessages = map[string]struct{}{
 	"专家提示词配置存在重复，请确保每位专家只保留一份配置。":                {},
 	"每位专家都必须填写系统提示词。":                            {},
 	"每位专家都必须填写审查要求。":                             {},
+	"当前检索设置暂时不可用，请稍后重试。":                         {},
 }
 
-func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, reviewRunner *adkrunner.ReviewRunner, knowledgeService *service.KnowledgeService, llmSettings llmSettingsService, promptSettings promptSettingsService, authConfig AuthConfig) *Handler {
+func NewHandler(logger *observability.Logger, reviewService *service.ReviewService, reviewRunner *adkrunner.ReviewRunner, knowledgeService *service.KnowledgeService, llmSettings llmSettingsService, promptSettings promptSettingsService, retrieverSettings retrieverSettingsService, authConfig AuthConfig) *Handler {
 	return &Handler{
-		logger:           logger,
-		reviewService:    reviewService,
-		reviewRunner:     reviewRunner,
-		knowledgeService: knowledgeService,
-		llmSettings:      llmSettings,
-		promptSettings:   promptSettings,
-		authConfig:       authConfig,
+		logger:            logger,
+		reviewService:     reviewService,
+		reviewRunner:      reviewRunner,
+		knowledgeService:  knowledgeService,
+		llmSettings:       llmSettings,
+		promptSettings:    promptSettings,
+		retrieverSettings: retrieverSettings,
+		authConfig:        authConfig,
 	}
 }
 
@@ -152,6 +164,12 @@ func (h *Handler) Routes(opts ...config.Option) *server.Hertz {
 	adminGroup.POST("/settings/llm/models", h.handleListLLMModels)
 	adminGroup.GET("/settings/prompts", h.handleGetPromptSettings)
 	adminGroup.PUT("/settings/prompts", h.handleSavePromptSettings)
+	adminGroup.GET("/settings/retriever", h.handleGetRetrieverSettings)
+	adminGroup.PUT("/settings/retriever", h.handleSaveRetrieverSettings)
+	adminGroup.POST("/settings/retriever/test", h.handleTestRetrieverSettings)
+	adminGroup.POST("/settings/retriever/probe", h.handleProbeRetrieverSettings)
+	adminGroup.POST("/settings/retriever/models", h.handleListRetrieverEmbeddingModels)
+	adminGroup.POST("/settings/retriever/collections", h.handleListRetrieverCollections)
 
 	reviewGroup := root.Group("/v1/reviews", reviewAuthMiddleware(h.authConfig))
 	reviewGroup.GET("", h.handleListReviews)
@@ -337,6 +355,158 @@ func (h *Handler) handleSavePromptSettings(ctx context.Context, c *app.RequestCo
 	writeJSON(c, consts.StatusOK, responseEnvelope{
 		Message: "提示词设置已保存并立即生效。",
 		Data:    settings,
+	})
+}
+
+func (h *Handler) handleGetRetrieverSettings(ctx context.Context, c *app.RequestContext) {
+	if h.retrieverSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前检索设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	settings, err := h.retrieverSettings.Current(ctx)
+	if err != nil {
+		h.logger.Error("settings.retriever_current_failed", "error", err)
+		writeError(c, consts.StatusBadRequest, "当前检索设置暂时无法读取，请稍后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回当前检索设置。",
+		Data:    settings,
+	})
+}
+
+func (h *Handler) handleSaveRetrieverSettings(ctx context.Context, c *app.RequestContext) {
+	if h.retrieverSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前检索设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	var request domain.RetrieverSettingsInput
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "检索设置内容无法识别，请检查字段格式后重试。")
+		return
+	}
+
+	settings, err := h.retrieverSettings.Save(ctx, request)
+	if err != nil {
+		h.logger.Error("settings.retriever_save_failed", "error", err)
+		writeRequestError(c, consts.StatusBadRequest, err, "检索设置暂时无法保存，请检查内容后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "检索设置已保存并立即生效。",
+		Data:    settings,
+	})
+}
+
+func (h *Handler) handleTestRetrieverSettings(ctx context.Context, c *app.RequestContext) {
+	if h.retrieverSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前检索设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	var request domain.RetrieverSettingsInput
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "检索设置测试内容无法识别，请检查字段格式后重试。")
+		return
+	}
+
+	diagnostics, err := h.retrieverSettings.TestConnection(ctx, request)
+	if err != nil {
+		h.logger.Error("settings.retriever_test_failed", "error", err)
+		writeRequestError(c, consts.StatusBadRequest, err, "检索连接测试暂时无法完成，请检查配置后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回检索连接测试结果。",
+		Data:    diagnostics,
+	})
+}
+
+func (h *Handler) handleProbeRetrieverSettings(ctx context.Context, c *app.RequestContext) {
+	if h.retrieverSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前检索设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	var request domain.RetrieverSettingsInput
+	if len(c.Request.Body()) > 0 {
+		if err := decodeJSON(c, &request); err != nil {
+			writeError(c, consts.StatusBadRequest, "检索建议内容无法识别，请检查字段格式后重试。")
+			return
+		}
+	}
+
+	probe, err := h.retrieverSettings.SuggestDefaults(ctx, request)
+	if err != nil {
+		h.logger.Error("settings.retriever_probe_failed", "error", err)
+		writeRequestError(c, consts.StatusBadRequest, err, "当前无法生成检索建议，请检查配置后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回检索建议。",
+		Data:    probe,
+	})
+}
+
+func (h *Handler) handleListRetrieverEmbeddingModels(ctx context.Context, c *app.RequestContext) {
+	if h.retrieverSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前检索设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	var request domain.RetrieverSettingsInput
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "Embedding 模型列表请求内容无法识别，请检查字段格式后重试。")
+		return
+	}
+
+	items, err := h.retrieverSettings.ListEmbeddingModels(ctx, request)
+	if err != nil {
+		h.logger.Error("settings.retriever_models_failed", "error", err)
+		writeRequestError(c, consts.StatusBadRequest, err, "Embedding 模型列表暂时无法读取，请检查服务地址和访问权限后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回可用 Embedding 模型列表。",
+		Data: map[string]any{
+			"items": items,
+			"count": len(items),
+		},
+	})
+}
+
+func (h *Handler) handleListRetrieverCollections(ctx context.Context, c *app.RequestContext) {
+	if h.retrieverSettings == nil {
+		writeError(c, consts.StatusServiceUnavailable, "当前检索设置暂时不可用，请稍后重试。")
+		return
+	}
+
+	var request domain.RetrieverSettingsInput
+	if err := decodeJSON(c, &request); err != nil {
+		writeError(c, consts.StatusBadRequest, "集合列表请求内容无法识别，请检查字段格式后重试。")
+		return
+	}
+
+	items, err := h.retrieverSettings.ListQdrantCollections(ctx, request)
+	if err != nil {
+		h.logger.Error("settings.retriever_collections_failed", "error", err)
+		writeRequestError(c, consts.StatusBadRequest, err, "集合列表暂时无法读取，请检查 Qdrant 地址和访问权限后重试。")
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回可用集合列表。",
+		Data: map[string]any{
+			"items": items,
+			"count": len(items),
+		},
 	})
 }
 

@@ -363,6 +363,372 @@ onBeforeUnmount(() => {
 
           <section class="space-y-4 border-t border-[var(--app-line)] pt-4">
             <div class="space-y-1">
+              <h3 class="text-sm font-semibold text-[var(--app-ink)]">检索设置</h3>
+              <p class="text-xs text-[var(--app-muted)]">
+                调整知识库召回后端、重排策略和向量检索参数。保存后，新发起的审查任务会立即使用新配置。
+              </p>
+            </div>
+
+            <div
+              v-if="workspace.retrieverSettingsError.value"
+              class="rounded-[var(--radius-sm)] bg-[var(--app-danger-soft)] px-3 py-2 text-xs text-[var(--app-danger)]"
+            >
+              {{ workspace.retrieverSettingsError.value }}
+            </div>
+
+            <div class="space-y-3">
+              <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <label class="space-y-1.5">
+                  <span class="field-label">检索后端</span>
+                  <ElSelect v-model="workspace.retrieverSettings.provider" class="w-full" size="small">
+                    <ElOption label="内置知识库" value="embedded" />
+                    <ElOption label="文件知识库" value="file" />
+                    <ElOption label="PostgreSQL 知识库" value="postgres" />
+                    <ElOption label="向量检索" value="vectorstore" />
+                  </ElSelect>
+                </label>
+
+                <label class="space-y-1.5">
+                  <span class="field-label">召回策略</span>
+                  <ElSelect
+                    v-model="workspace.retrieverSettings.strategy"
+                    class="w-full"
+                    size="small"
+                    :disabled="!workspace.usesVectorStoreRetriever.value"
+                  >
+                    <ElOption label="关键词" value="lexical" />
+                    <ElOption label="向量" value="vector" />
+                    <ElOption label="混合" value="hybrid" />
+                  </ElSelect>
+                </label>
+              </div>
+
+              <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <label class="space-y-1.5">
+                  <span class="field-label">结果条数上限</span>
+                  <ElInputNumber
+                    v-model="workspace.retrieverSettings.resultLimit"
+                    :min="1"
+                    :max="20"
+                    controls-position="right"
+                    class="w-full"
+                  />
+                </label>
+
+                <label class="space-y-1.5">
+                  <span class="field-label">候选条数上限</span>
+                  <ElInputNumber
+                    v-model="workspace.retrieverSettings.candidateLimit"
+                    :min="10"
+                    :max="500"
+                    :step="10"
+                    controls-position="right"
+                    class="w-full"
+                  />
+                </label>
+              </div>
+
+              <template v-if="workspace.usesVectorStoreRetriever.value">
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <label class="space-y-1.5">
+                    <span class="field-label">向量生成方式</span>
+                    <ElSelect v-model="workspace.retrieverSettings.vectorEmbeddingProvider" class="w-full" size="small">
+                      <ElOption label="本地 Hash 向量" value="hash" />
+                      <ElOption label="OpenAI 兼容 Embeddings" value="openai_compatible" />
+                    </ElSelect>
+                  </label>
+
+                  <label class="space-y-1.5">
+                    <span class="field-label">向量索引后端</span>
+                    <ElSelect v-model="workspace.retrieverSettings.vectorIndexBackend" class="w-full" size="small">
+                      <ElOption label="内存索引" value="memory" />
+                      <ElOption label="Qdrant" value="qdrant" />
+                    </ElSelect>
+                  </label>
+                </div>
+
+                <template v-if="workspace.usesOpenAIEmbeddings.value">
+                  <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <label class="space-y-1.5">
+                      <span class="field-label">Embedding 服务地址</span>
+                      <ElInput
+                        v-model="workspace.retrieverSettings.vectorEmbeddingBaseUrl"
+                        placeholder="例如 https://api.openai.com/v1"
+                        size="small"
+                      />
+                    </label>
+
+                    <label class="space-y-1.5">
+                      <div class="flex items-center justify-between gap-3">
+                        <span class="field-label">Embedding 访问密钥</span>
+                        <span
+                          v-if="workspace.vectorEmbeddingAPIKeyConfigured.value"
+                          class="text-[11px] font-medium text-[var(--app-success)]"
+                        >
+                          已保存
+                        </span>
+                      </div>
+                      <ElInput
+                        v-model="workspace.retrieverSettings.vectorEmbeddingApiKey"
+                        type="password"
+                        show-password
+                        placeholder="留空保存会继续沿用当前密钥"
+                        size="small"
+                      />
+                    </label>
+                  </div>
+
+                  <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    <label class="space-y-1.5">
+                      <span class="field-label">Embedding 模型</span>
+                      <ElSelect
+                        v-model="workspace.retrieverSettings.vectorEmbeddingModel"
+                        class="w-full"
+                        size="small"
+                        filterable
+                        allow-create
+                        default-first-option
+                        clearable
+                        placeholder="可先读取模型，也可直接填写"
+                      >
+                        <ElOption
+                          v-for="item in workspace.retrieverEmbeddingModels.value"
+                          :key="item.id"
+                          :label="item.id"
+                          :value="item.id"
+                        />
+                      </ElSelect>
+                    </label>
+                    <label class="space-y-1.5">
+                      <span class="field-label">向量维度</span>
+                      <ElInputNumber
+                        v-model="workspace.retrieverSettings.vectorEmbeddingDimensions"
+                        :min="8"
+                        :max="4096"
+                        controls-position="right"
+                        class="w-full"
+                      />
+                    </label>
+                    <label class="space-y-1.5">
+                      <span class="field-label">Embedding 超时（秒）</span>
+                      <ElInputNumber
+                        v-model="workspace.retrieverSettings.vectorEmbeddingTimeoutSeconds"
+                        :min="1"
+                        :max="120"
+                        controls-position="right"
+                        class="w-full"
+                      />
+                    </label>
+                  </div>
+                  <div class="flex justify-end">
+                    <ElButton
+                      size="small"
+                      :loading="workspace.loading.retrieverModels"
+                      @click="() => workspace.fetchRetrieverEmbeddingModels()"
+                    >
+                      读取 Embedding 模型
+                    </ElButton>
+                  </div>
+                </template>
+
+                <template v-if="workspace.usesQdrantIndex.value">
+                  <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <label class="space-y-1.5">
+                      <span class="field-label">Qdrant 地址</span>
+                      <ElInput
+                        v-model="workspace.retrieverSettings.vectorQdrantBaseUrl"
+                        placeholder="例如 http://qdrant:6333"
+                        size="small"
+                      />
+                    </label>
+
+                    <label class="space-y-1.5">
+                      <div class="flex items-center justify-between gap-3">
+                        <span class="field-label">Qdrant API Key</span>
+                        <span
+                          v-if="workspace.vectorQdrantAPIKeyConfigured.value"
+                          class="text-[11px] font-medium text-[var(--app-success)]"
+                        >
+                          已保存
+                        </span>
+                      </div>
+                      <ElInput
+                        v-model="workspace.retrieverSettings.vectorQdrantApiKey"
+                        type="password"
+                        show-password
+                        placeholder="留空保存会继续沿用当前密钥"
+                        size="small"
+                      />
+                    </label>
+                  </div>
+
+                  <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <label class="space-y-1.5">
+                      <span class="field-label">Qdrant Collection</span>
+                      <ElSelect
+                        v-model="workspace.retrieverSettings.vectorQdrantCollection"
+                        class="w-full"
+                        size="small"
+                        filterable
+                        allow-create
+                        default-first-option
+                        clearable
+                        placeholder="可先读取集合，也可直接填写"
+                      >
+                        <ElOption
+                          v-for="item in workspace.retrieverCollections.value"
+                          :key="item.id"
+                          :label="item.id"
+                          :value="item.id"
+                        />
+                      </ElSelect>
+                    </label>
+                    <label class="space-y-1.5">
+                      <span class="field-label">Qdrant 超时（秒）</span>
+                      <ElInputNumber
+                        v-model="workspace.retrieverSettings.vectorQdrantTimeoutSeconds"
+                        :min="1"
+                        :max="120"
+                        controls-position="right"
+                        class="w-full"
+                      />
+                    </label>
+                  </div>
+                  <div class="flex justify-end">
+                    <ElButton
+                      size="small"
+                      :loading="workspace.loading.retrieverCollections"
+                      @click="() => workspace.fetchRetrieverCollections()"
+                    >
+                      读取 Collections
+                    </ElButton>
+                  </div>
+                </template>
+              </template>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+              <p class="text-xs text-[var(--app-muted)]">
+                {{ workspace.retrieverSettingsHint.value }}
+              </p>
+              <div class="flex gap-2">
+                <ElButton
+                  size="small"
+                  :loading="workspace.loading.probeRetriever"
+                  :disabled="!workspace.canProbeRetrieverSettings.value"
+                  @click="workspace.applySuggestedRetrieverDefaults"
+                >
+                  自动填充建议
+                </ElButton>
+                <ElButton
+                  size="small"
+                  :loading="workspace.loading.testRetriever"
+                  :disabled="!workspace.canTestRetrieverSettings.value"
+                  @click="workspace.testRetrieverConfiguration"
+                >
+                  测试连接
+                </ElButton>
+                <ElButton
+                  size="small"
+                  :disabled="!workspace.retrieverSettingsDirty.value"
+                  @click="workspace.restoreRetrieverSettings"
+                >
+                  恢复当前设置
+                </ElButton>
+                <ElButton
+                  type="primary"
+                  size="small"
+                  :loading="workspace.loading.saveRetriever"
+                  :disabled="!workspace.canSaveRetrieverSettings.value"
+                  @click="workspace.saveRetrieverConfiguration"
+                >
+                  保存检索设置
+                </ElButton>
+              </div>
+            </div>
+
+            <div
+              v-if="workspace.retrieverProbe.value"
+              class="space-y-2 rounded-[var(--radius-sm)] border border-[var(--app-line)] bg-[var(--app-primary-soft)] px-3 py-3"
+            >
+              <p class="text-xs font-semibold text-[var(--app-ink)]">环境探测建议</p>
+              <p class="text-xs text-[var(--app-ink-secondary)]">
+                推荐后端：{{ workspace.retrieverProbe.value.recommended_settings.provider }} /
+                {{ workspace.retrieverProbe.value.recommended_settings.vector_index_backend }}
+              </p>
+              <div class="space-y-2">
+                <div
+                  v-for="check in workspace.retrieverProbe.value.checks"
+                  :key="`probe-${check.name}-${check.message}`"
+                  class="rounded-[var(--radius-sm)] bg-[var(--app-panel)] px-3 py-2"
+                >
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="text-xs font-medium text-[var(--app-ink)]">{{ check.name }}</span>
+                    <span
+                      class="text-[11px] font-semibold"
+                      :class="
+                        check.status === 'ok'
+                          ? 'text-[var(--app-success)]'
+                          : check.status === 'warning'
+                            ? 'text-[var(--app-warning)]'
+                            : 'text-[var(--app-danger)]'
+                      "
+                    >
+                      {{ check.status }}
+                    </span>
+                  </div>
+                  <p class="mt-1 text-xs text-[var(--app-ink-secondary)]">{{ check.message }}</p>
+                  <p v-if="check.suggestion" class="mt-1 text-xs text-[var(--app-primary-strong)]">
+                    建议：{{ check.suggestion }}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div
+              v-if="workspace.retrieverDiagnostics.value"
+              class="space-y-2 rounded-[var(--radius-sm)] border border-[var(--app-line)] bg-[var(--app-panel)] px-3 py-3"
+            >
+              <div class="flex items-center justify-between gap-3">
+                <p class="text-xs font-semibold text-[var(--app-ink)]">最近一次检索诊断</p>
+                <span
+                  class="text-[11px] font-medium"
+                  :class="
+                    workspace.retrieverDiagnostics.value.overall_status === 'ok'
+                      ? 'text-[var(--app-success)]'
+                      : 'text-[var(--app-danger)]'
+                  "
+                >
+                  {{ workspace.retrieverDiagnostics.value.overall_status === 'ok' ? '通过' : '异常' }}
+                </span>
+              </div>
+
+              <div class="space-y-2">
+                <div
+                  v-for="check in workspace.retrieverDiagnostics.value.checks"
+                  :key="check.name"
+                  class="rounded-[var(--radius-sm)] bg-[var(--app-primary-soft)] px-3 py-2"
+                >
+                  <div class="flex items-center justify-between gap-3">
+                    <span class="text-xs font-medium text-[var(--app-ink)]">{{ check.name }}</span>
+                    <span
+                      class="text-[11px] font-semibold"
+                      :class="check.status === 'ok' ? 'text-[var(--app-success)]' : 'text-[var(--app-danger)]'"
+                    >
+                      {{ check.status }}
+                    </span>
+                  </div>
+                  <p class="mt-1 text-xs text-[var(--app-ink-secondary)]">{{ check.message }}</p>
+                  <p v-if="check.suggestion" class="mt-1 text-xs text-[var(--app-primary-strong)]">
+                    建议：{{ check.suggestion }}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="space-y-4 border-t border-[var(--app-line)] pt-4">
+            <div class="space-y-1">
               <h3 class="text-sm font-semibold text-[var(--app-ink)]">专家提示词设置</h3>
               <p class="text-xs text-[var(--app-muted)]">
                 这里可以直接调整法务、财务和商务专家的审查口径，无需重新发布后端服务。

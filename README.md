@@ -11,10 +11,11 @@
 - 人工复核：待复核队列、人工处理提交
 - 后台接口：总览、知识库管理
 - 专家提示词管理：运行时调整法务、财务、商务专家口径
+- 访问控制：支持角色化口令和业务范围隔离
 - 通知：本地回退或 Redis 幂等保护的 Webhook
 - 模型：`rulebased` 或 `openai_compatible`
 - 外部模型韧性：限流、指数退避重试、失败后降级为基础复核
-- 检索：`embedded`、`file`、`postgres`
+- 检索：`embedded`、`file`、`postgres`、`vectorstore`，统一走关键词提炼、候选筛选和块级重排，并支持可切换的 embedding provider 与向量/混合召回
 
 ## 快速启动
 
@@ -82,7 +83,8 @@ make compose-up
 
 ## 关键说明
 
-- 配置 `AEGIS_BEARER_TOKEN` 后，审查接口 `/v1/reviews*` 和后台接口 `/v1/admin/*` 都会启用 Bearer Token 鉴权；旧变量 `AEGIS_ADMIN_BEARER_TOKEN` 仍可兼容使用。
+- 可以继续使用 `AEGIS_BEARER_TOKEN` 作为单一管理员口令；也可以改用 `AEGIS_AUTH_CONFIG_FILE` 配置多账号、多角色和业务范围隔离。
+- 开启访问保护后，审查接口 `/v1/reviews*` 和后台接口 `/v1/admin/*` 都需要 Bearer Token；多业务范围账号还可以通过 `X-Aegis-Scope-ID` 指定本次操作的业务范围。
 - 写接口支持 `Idempotency-Key`。
 - 任务对象带 `version`，存储层已启用乐观并发保护。
 - 审查任务支持 `rerun` 创建新版本，并可按 `root_task_id` 查看版本链。

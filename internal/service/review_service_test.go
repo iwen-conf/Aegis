@@ -741,7 +741,7 @@ func TestGetAdminOverviewFiltersByScope(t *testing.T) {
 		ContractName: "北区高风险合同",
 		ContractType: domain.ContractTypeSoftwareDevelopment,
 		ScopeID:      "north",
-		Content: "甲方：某科技公司\n乙方：某软件公司\n\n付款方式为一次性全款。\n源码归乙方所有。",
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n付款方式为一次性全款。\n源码归乙方所有。",
 	})
 	if err != nil {
 		t.Fatalf("CreateReview returned error: %v", err)

@@ -33,6 +33,7 @@ npm run dev
 ```bash
 VITE_AEGIS_BASE_URL=http://127.0.0.1:8080
 VITE_AEGIS_ACCESS_TOKEN=replace-with-access-token
+VITE_AEGIS_SCOPE_ID=legal-north
 ```
 
 兼容说明：
@@ -40,6 +41,7 @@ VITE_AEGIS_ACCESS_TOKEN=replace-with-access-token
 - 旧变量 `VITE_AEGIS_ADMIN_TOKEN` 仍可继续使用
 - 如果不提供访问口令，页面仍可按本地演示模式提交合同并查看最近任务
 - 如果服务端启用了 Bearer Token，页面会在填写访问口令后自动同时访问受保护的主接口与后台接口
+- 如果当前账号可处理多个业务范围，请同时填写业务范围标识，前端会自动附带 `X-Aegis-Scope-ID`
 
 ## 生产构建
 

@@ -149,3 +149,57 @@ func TestLLMSettingsManagerCanDisableExternalLLMAndClearAPIKey(t *testing.T) {
 		t.Fatal("expected saved file to no longer include the API key")
 	}
 }
+
+func TestLLMSettingsManagerCurrentAndReviewUseLiveReviewer(t *testing.T) {
+	manager, err := NewLLMSettingsManager(context.Background(), Config{
+		LLMProvider:   domain.LLMProviderRulebased,
+		LLMTimeout:    5 * time.Second,
+		LLMConfigFile: filepath.Join(t.TempDir(), "llm-settings.json"),
+	}, observability.NewLogger(), retriever.NewLibrary(), &stubPromptSettingsReader{})
+	if err != nil {
+		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
+	}
+
+	current, err := manager.Current(context.Background())
+	if err != nil {
+		t.Fatalf("Current returned error: %v", err)
+	}
+	if current.Provider != domain.LLMProviderRulebased {
+		t.Fatalf("expected rulebased provider, got %q", current.Provider)
+	}
+
+	finding, err := manager.Review(context.Background(), &domain.ContractReviewTask{
+		OriginalText: "付款方式为一次性全款。",
+	}, domain.SpecialistAgentFinance)
+	if err != nil {
+		t.Fatalf("Review returned error: %v", err)
+	}
+	if len(finding.RiskItems) == 0 {
+		t.Fatal("expected live reviewer to return finance findings")
+	}
+}
+
+func TestReadAndWriteLLMSettingsFileHelpers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "llm-settings.json")
+
+	if _, ok, err := readLLMSettingsFile(path); err != nil || ok {
+		t.Fatalf("expected missing file to return ok=false, got ok=%t err=%v", ok, err)
+	}
+
+	if err := writeLLMSettingsFile(path, domain.LLMSettings{
+		Provider: domain.LLMProviderOpenAICompatible,
+		BaseURL:  "https://example.com/v1",
+		APIKey:   "secret",
+		Model:    "gpt-test",
+	}); err != nil {
+		t.Fatalf("writeLLMSettingsFile returned error: %v", err)
+	}
+
+	settings, ok, err := readLLMSettingsFile(path)
+	if err != nil || !ok {
+		t.Fatalf("expected persisted settings, got ok=%t err=%v", ok, err)
+	}
+	if settings.Model != "gpt-test" {
+		t.Fatalf("expected stored model gpt-test, got %q", settings.Model)
+	}
+}

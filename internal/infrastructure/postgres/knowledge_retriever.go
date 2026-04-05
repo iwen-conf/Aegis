@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,10 +23,15 @@ CREATE TABLE IF NOT EXISTS knowledge_snippets (
 );`
 
 type KnowledgeRetriever struct {
-	pool *pgxpool.Pool
+	pool    pgxPool
+	options retriever.Options
 }
 
 func NewKnowledgeRetriever(ctx context.Context, dsn string, autoMigrate bool, knowledgeFile string) (*KnowledgeRetriever, error) {
+	return NewKnowledgeRetrieverWithOptions(ctx, dsn, autoMigrate, knowledgeFile, retriever.Options{})
+}
+
+func NewKnowledgeRetrieverWithOptions(ctx context.Context, dsn string, autoMigrate bool, knowledgeFile string, options retriever.Options) (*KnowledgeRetriever, error) {
 	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, err
@@ -40,7 +46,10 @@ func NewKnowledgeRetriever(ctx context.Context, dsn string, autoMigrate bool, kn
 		return nil, err
 	}
 
-	store := &KnowledgeRetriever{pool: pool}
+	store := &KnowledgeRetriever{
+		pool:    pool,
+		options: retriever.NormalizeOptions(options),
+	}
 	if autoMigrate {
 		if err := store.ensureSchema(ctx); err != nil {
 			pool.Close()
@@ -245,19 +254,9 @@ func (s *KnowledgeRetriever) SummarizeKnowledge(ctx context.Context) (domain.Kno
 }
 
 func (s *KnowledgeRetriever) query(ctx context.Context, category string, agent domain.SpecialistAgent, text string) ([]domain.KnowledgeSnippet, error) {
-	rows, err := s.pool.Query(ctx, `
-SELECT payload
-FROM knowledge_snippets
-WHERE category = $1
-  AND agent = $2
-  AND (
-      payload->>'title' ILIKE $3 OR
-      payload->>'summary' ILIKE $3 OR
-      payload->>'content' ILIKE $3
-  )
-ORDER BY updated_at DESC
-LIMIT 5
-`, category, agent, "%"+text+"%")
+	options := retriever.NormalizeOptions(s.options)
+	query, args := buildKnowledgeCandidateQuery(category, agent, retriever.KnowledgeTerms(text, agent), options.CandidateLimit)
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -279,41 +278,63 @@ LIMIT 5
 		return nil, err
 	}
 
-	if len(items) > 0 {
-		return items, nil
-	}
-
-	fallbackRows, err := s.pool.Query(ctx, `
-SELECT payload
-FROM knowledge_snippets
-WHERE category = $1
-  AND agent = $2
-ORDER BY updated_at DESC
-LIMIT 5
-`, category, agent)
-	if err != nil {
-		return nil, err
-	}
-	defer fallbackRows.Close()
-
-	for fallbackRows.Next() {
-		var payload []byte
-		if err := fallbackRows.Scan(&payload); err != nil {
-			return nil, err
-		}
-		var snippet domain.KnowledgeSnippet
-		if err := json.Unmarshal(payload, &snippet); err != nil {
-			return nil, err
-		}
-		items = append(items, snippet)
-	}
-	if err := fallbackRows.Err(); err != nil {
-		return nil, err
-	}
-
-	return items, nil
+	return retriever.SelectRelevantSnippets(text, agent, items, options.ResultLimit), nil
 }
 
 func itoa(v int) string {
 	return fmt.Sprintf("%d", v)
+}
+
+func buildKnowledgeCandidateQuery(category string, agent domain.SpecialistAgent, terms []string, limit int) (string, []any) {
+	query := `
+SELECT payload
+FROM knowledge_snippets
+WHERE category = $1
+  AND agent = $2`
+
+	args := []any{category, agent}
+	uniqueTerms := uniqueKnowledgeTerms(terms)
+	if len(uniqueTerms) > 0 {
+		query += "\n  AND ("
+		for index, term := range uniqueTerms {
+			if index > 0 {
+				query += " OR "
+			}
+			argIndex := len(args) + 1
+			query += fmt.Sprintf("payload->>'title' ILIKE $%d OR payload->>'summary' ILIKE $%d OR payload->>'content' ILIKE $%d", argIndex, argIndex, argIndex)
+			args = append(args, "%"+term+"%")
+		}
+		query += ")"
+	}
+
+	args = append(args, limit)
+	query += fmt.Sprintf("\nORDER BY updated_at DESC\nLIMIT $%d\n", len(args))
+	return query, args
+}
+
+func uniqueKnowledgeTerms(terms []string) []string {
+	seen := make(map[string]struct{}, len(terms))
+	result := make([]string, 0, min(6, len(terms)))
+	for _, term := range terms {
+		trimmed := strings.TrimSpace(strings.ToLower(term))
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		result = append(result, trimmed)
+		if len(result) == 6 {
+			break
+		}
+	}
+	return result
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

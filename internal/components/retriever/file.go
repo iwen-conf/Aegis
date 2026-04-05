@@ -25,10 +25,15 @@ type FileStore struct {
 }
 
 func NewFileStore(path string) (*FileStore, error) {
+	return NewFileStoreWithOptions(path, Options{})
+}
+
+func NewFileStoreWithOptions(path string, options Options) (*FileStore, error) {
 	library, err := NewLibraryFromFile(path)
 	if err != nil {
 		return nil, err
 	}
+	library.options = NormalizeOptions(options)
 
 	return &FileStore{
 		path:    path,

@@ -118,3 +118,48 @@ func TestPromptSettingsManagerRejectsMissingRequiredAgent(t *testing.T) {
 		t.Fatal("expected validation error for missing expert profiles")
 	}
 }
+
+func TestLoadAndWritePromptSettingsFileHelpers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "prompt-settings.json")
+
+	if _, ok, err := readPromptSettingsFile(path); err != nil || ok {
+		t.Fatalf("expected missing file to return ok=false, got ok=%t err=%v", ok, err)
+	}
+
+	settings := domain.PromptSettings{
+		Profiles: []domain.PromptProfile{
+			{
+				Agent:              domain.SpecialistAgentLegal,
+				Label:              "法务专家",
+				SystemPrompt:       "法务口径",
+				ReviewInstructions: "审查法务风险",
+				ToolRequirements:   "先查内部依据",
+			},
+			{
+				Agent:              domain.SpecialistAgentFinance,
+				Label:              "财务专家",
+				SystemPrompt:       "财务口径",
+				ReviewInstructions: "审查财务风险",
+				ToolRequirements:   "先查内部依据",
+			},
+			{
+				Agent:              domain.SpecialistAgentBiz,
+				Label:              "商务专家",
+				SystemPrompt:       "商务口径",
+				ReviewInstructions: "审查商务风险",
+				ToolRequirements:   "先查内部依据",
+			},
+		},
+	}
+	if err := writePromptSettingsFile(path, settings); err != nil {
+		t.Fatalf("writePromptSettingsFile returned error: %v", err)
+	}
+
+	loaded, ok, err := readPromptSettingsFile(path)
+	if err != nil || !ok {
+		t.Fatalf("expected prompt settings to load, got ok=%t err=%v", ok, err)
+	}
+	if len(loaded.Profiles) != 3 {
+		t.Fatalf("expected 3 loaded profiles, got %d", len(loaded.Profiles))
+	}
+}

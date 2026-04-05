@@ -140,7 +140,7 @@ JSON 字段：
 ## 后台接口
 
 说明：全部位于 `/v1/admin/*`  
-鉴权：如果配置了 `AEGIS_BEARER_TOKEN`（或兼容变量 `AEGIS_ADMIN_BEARER_TOKEN`），则必须带 `Authorization: Bearer <token>`
+鉴权：如果配置了 `AEGIS_BEARER_TOKEN`（或兼容变量 `AEGIS_ADMIN_BEARER_TOKEN`），则必须带 `Authorization: Bearer <token>`；多业务范围账号可额外带 `X-Aegis-Scope-ID`
 
 ### `GET /v1/admin/overview`
 

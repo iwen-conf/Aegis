@@ -10,21 +10,27 @@ import {
   getHealth,
   getLLMSettings,
   getPromptSettings,
+  probeRetrieverSettings,
+  getRetrieverSettings,
   getReviewRuntime,
   getReviewReport,
   getTaskDetail,
   hasResponseStatus,
   listKnowledge,
   listLLMModels,
+  listRetrieverCollections,
+  listRetrieverEmbeddingModels,
   listReviewVersions,
   listReviews,
   rerunReview,
   savePromptSettings,
+  saveRetrieverSettings,
   saveLLMSettings,
   submitHumanReview,
+  testRetrieverSettings,
   type WorkspaceConfig,
 } from '@/lib/api'
-import { notifyError, notifySuccess } from '@/lib/notify'
+import { notifyError, notifySuccess, notifyWarning } from '@/lib/notify'
 import type {
   ContractReviewTask,
   CreateReviewSubmission,
@@ -41,10 +47,19 @@ import type {
   PromptSettings,
   PromptSettingsInput,
   ReportFormat,
+  RetrieverSettingsInput,
+  RetrieverSettingsView,
+  RetrieverProvider,
+  RetrieverStrategy,
+  RetrieverDiagnosticsView,
+  RetrieverOption,
+  RetrieverProbeView,
   ReviewAdminOverview,
   ReviewRuntimeState,
   ReviewTaskSummary,
   TaskStatus,
+  VectorEmbeddingProvider,
+  VectorIndexBackend,
 } from '@/types/aegis'
 
 const BASE_URL_STORAGE_KEY = 'aegis-workspace-base-url'
@@ -57,6 +72,24 @@ interface LLMSettingsFormState {
   baseUrl: string
   apiKey: string
   model: string
+}
+
+interface RetrieverSettingsFormState {
+  provider: RetrieverProvider
+  strategy: RetrieverStrategy
+  resultLimit: number
+  candidateLimit: number
+  vectorEmbeddingProvider: VectorEmbeddingProvider
+  vectorEmbeddingBaseUrl: string
+  vectorEmbeddingApiKey: string
+  vectorEmbeddingModel: string
+  vectorEmbeddingDimensions: number
+  vectorEmbeddingTimeoutSeconds: number
+  vectorIndexBackend: VectorIndexBackend
+  vectorQdrantBaseUrl: string
+  vectorQdrantApiKey: string
+  vectorQdrantCollection: string
+  vectorQdrantTimeoutSeconds: number
 }
 
 function normalizeWorkspaceBaseUrl(value: string): string {
@@ -146,11 +179,19 @@ export function useAegisWorkspace() {
   const knowledgeSummary = ref<KnowledgeSummary | null>(null)
   const currentLLMSettings = ref<LLMSettingsView | null>(null)
   const currentPromptSettings = ref<PromptSettings | null>(null)
+  const currentRetrieverSettings = ref<RetrieverSettingsView | null>(null)
+  const retrieverDiagnostics = ref<RetrieverDiagnosticsView | null>(null)
+  const retrieverProbe = ref<RetrieverProbeView | null>(null)
+  const retrieverEmbeddingModels = ref<RetrieverOption[]>([])
+  const retrieverCollections = ref<RetrieverOption[]>([])
   const promptProfiles = ref<PromptProfile[]>([])
   const llmModelOptions = ref<LLMModelOption[]>([])
   const llmSettingsError = ref('')
   const promptSettingsError = ref('')
+  const retrieverSettingsError = ref('')
   const llmAPIKeyConfigured = ref(false)
+  const vectorEmbeddingAPIKeyConfigured = ref(false)
+  const vectorQdrantAPIKeyConfigured = ref(false)
   const selectedTask = ref<ContractReviewTask | null>(null)
   const selectedRuntime = ref<ReviewRuntimeState | null>(null)
   const taskVersions = ref<ReviewTaskSummary[]>([])
@@ -187,6 +228,23 @@ export function useAegisWorkspace() {
     apiKey: '',
     model: '',
   })
+  const retrieverSettings = reactive<RetrieverSettingsFormState>({
+    provider: 'embedded',
+    strategy: 'hybrid',
+    resultLimit: 6,
+    candidateLimit: 80,
+    vectorEmbeddingProvider: 'hash',
+    vectorEmbeddingBaseUrl: DEFAULT_LLM_BASE_URL,
+    vectorEmbeddingApiKey: '',
+    vectorEmbeddingModel: '',
+    vectorEmbeddingDimensions: 128,
+    vectorEmbeddingTimeoutSeconds: 15,
+    vectorIndexBackend: 'memory',
+    vectorQdrantBaseUrl: 'http://qdrant:6333',
+    vectorQdrantApiKey: '',
+    vectorQdrantCollection: 'aegis_knowledge',
+    vectorQdrantTimeoutSeconds: 10,
+  })
 
   const loading = reactive({
     workspace: false,
@@ -194,9 +252,15 @@ export function useAegisWorkspace() {
     admin: false,
     settings: false,
     prompts: false,
+    retriever: false,
     models: false,
     saveSettings: false,
     savePrompts: false,
+    saveRetriever: false,
+    testRetriever: false,
+    probeRetriever: false,
+    retrieverModels: false,
+    retrieverCollections: false,
     knowledge: false,
     create: false,
     detail: false,
@@ -316,6 +380,30 @@ export function useAegisWorkspace() {
     const currentProfiles = currentPromptSettings.value?.profiles ?? []
     return JSON.stringify(currentProfiles) !== JSON.stringify(promptProfiles.value)
   })
+  const retrieverSettingsDirty = computed(() => {
+    if (!currentRetrieverSettings.value) {
+      return true
+    }
+    if (retrieverSettings.vectorEmbeddingApiKey.trim() || retrieverSettings.vectorQdrantApiKey.trim()) {
+      return true
+    }
+    return (
+      currentRetrieverSettings.value.provider !== retrieverSettings.provider ||
+      currentRetrieverSettings.value.strategy !== retrieverSettings.strategy ||
+      currentRetrieverSettings.value.result_limit !== retrieverSettings.resultLimit ||
+      currentRetrieverSettings.value.candidate_limit !== retrieverSettings.candidateLimit ||
+      currentRetrieverSettings.value.vector_embedding_provider !== retrieverSettings.vectorEmbeddingProvider ||
+      (currentRetrieverSettings.value.vector_embedding_base_url?.trim() || DEFAULT_LLM_BASE_URL) !==
+        (retrieverSettings.vectorEmbeddingBaseUrl.trim() || DEFAULT_LLM_BASE_URL) ||
+      (currentRetrieverSettings.value.vector_embedding_model?.trim() || '') !== retrieverSettings.vectorEmbeddingModel.trim() ||
+      currentRetrieverSettings.value.vector_embedding_dimensions !== retrieverSettings.vectorEmbeddingDimensions ||
+      currentRetrieverSettings.value.vector_embedding_timeout_seconds !== retrieverSettings.vectorEmbeddingTimeoutSeconds ||
+      currentRetrieverSettings.value.vector_index_backend !== retrieverSettings.vectorIndexBackend ||
+      (currentRetrieverSettings.value.vector_qdrant_base_url?.trim() || '') !== retrieverSettings.vectorQdrantBaseUrl.trim() ||
+      (currentRetrieverSettings.value.vector_qdrant_collection?.trim() || '') !== retrieverSettings.vectorQdrantCollection.trim() ||
+      currentRetrieverSettings.value.vector_qdrant_timeout_seconds !== retrieverSettings.vectorQdrantTimeoutSeconds
+    )
+  })
   const canSaveLLMSettings = computed(() => {
     if (!llmSettingsDirty.value) {
       return false
@@ -335,6 +423,68 @@ export function useAegisWorkspace() {
     return promptProfiles.value.every((profile) => {
       return profile.system_prompt.trim().length > 0 && profile.review_instructions.trim().length > 0
     })
+  })
+  const usesVectorStoreRetriever = computed(() => retrieverSettings.provider === 'vectorstore')
+  const usesOpenAIEmbeddings = computed(
+    () => usesVectorStoreRetriever.value && retrieverSettings.vectorEmbeddingProvider === 'openai_compatible',
+  )
+  const usesQdrantIndex = computed(
+    () => usesVectorStoreRetriever.value && retrieverSettings.vectorIndexBackend === 'qdrant',
+  )
+  const canSaveRetrieverSettings = computed(() => {
+    if (!retrieverSettingsDirty.value || loading.saveRetriever) {
+      return false
+    }
+    if (retrieverSettings.resultLimit <= 0 || retrieverSettings.candidateLimit <= 0) {
+      return false
+    }
+    if (!usesVectorStoreRetriever.value) {
+      return true
+    }
+    if (usesOpenAIEmbeddings.value) {
+      const hasKey = vectorEmbeddingAPIKeyConfigured.value || retrieverSettings.vectorEmbeddingApiKey.trim().length > 0
+      if (!hasKey || !retrieverSettings.vectorEmbeddingModel.trim()) {
+        return false
+      }
+    }
+    if (usesQdrantIndex.value && !retrieverSettings.vectorQdrantBaseUrl.trim()) {
+      return false
+    }
+    return true
+  })
+  const canTestRetrieverSettings = computed(() => {
+    if (loading.testRetriever) {
+      return false
+    }
+    if (!usesVectorStoreRetriever.value) {
+      return true
+    }
+    if (usesOpenAIEmbeddings.value) {
+      const hasKey = vectorEmbeddingAPIKeyConfigured.value || retrieverSettings.vectorEmbeddingApiKey.trim().length > 0
+      if (!hasKey || !retrieverSettings.vectorEmbeddingModel.trim()) {
+        return false
+      }
+    }
+    if (usesQdrantIndex.value && !retrieverSettings.vectorQdrantBaseUrl.trim()) {
+      return false
+    }
+    return true
+  })
+  const canProbeRetrieverSettings = computed(() => !loading.probeRetriever)
+  const retrieverSettingsHint = computed(() => {
+    if (!usesVectorStoreRetriever.value) {
+      return '当前检索后端不依赖外部向量服务，保存后会直接使用新的召回方式。'
+    }
+    if (usesOpenAIEmbeddings.value && usesQdrantIndex.value) {
+      return '当前会同时校验 Embedding 服务和 Qdrant 索引，请确保两边地址、模型和访问凭据都已填写。'
+    }
+    if (usesOpenAIEmbeddings.value) {
+      return '当前会调用外部 Embedding 服务生成向量，请确认地址、模型和访问密钥有效。'
+    }
+    if (usesQdrantIndex.value) {
+      return '当前会把向量写入 Qdrant，请确认地址、Collection 名称和访问凭据有效。'
+    }
+    return '当前使用本地 Hash 向量和内存索引，适合本地开发和演示。'
   })
   const canDisableExternalLLM = computed(() => {
     if (!currentLLMSettings.value || loading.saveSettings) {
@@ -403,6 +553,80 @@ export function useAegisWorkspace() {
       if (!llmSettings.baseUrl.trim()) {
         llmSettings.baseUrl = DEFAULT_LLM_BASE_URL
       }
+    },
+  )
+
+  watch(
+    () => retrieverSettings.provider,
+    (nextProvider, previousProvider) => {
+      if (nextProvider === previousProvider) {
+        return
+      }
+
+      retrieverSettingsError.value = ''
+      retrieverDiagnostics.value = null
+      retrieverProbe.value = null
+      if (nextProvider !== 'vectorstore') {
+        retrieverEmbeddingModels.value = []
+        retrieverCollections.value = []
+        return
+      }
+
+      void syncRetrieverOptions({ silent: true })
+    },
+  )
+
+  watch(
+    () => retrieverSettings.vectorEmbeddingProvider,
+    (nextProvider, previousProvider) => {
+      if (nextProvider === previousProvider) {
+        return
+      }
+
+      retrieverDiagnostics.value = null
+      if (nextProvider !== 'openai_compatible') {
+        retrieverEmbeddingModels.value = []
+        retrieverSettings.vectorEmbeddingApiKey = ''
+        return
+      }
+
+      void syncRetrieverOptions({ silent: true })
+    },
+  )
+
+  watch(
+    () => retrieverSettings.vectorIndexBackend,
+    (nextBackend, previousBackend) => {
+      if (nextBackend === previousBackend) {
+        return
+      }
+
+      retrieverDiagnostics.value = null
+      if (nextBackend !== 'qdrant') {
+        retrieverCollections.value = []
+        retrieverSettings.vectorQdrantApiKey = ''
+        return
+      }
+
+      void syncRetrieverOptions({ silent: true })
+    },
+  )
+
+  watch(
+    () => retrieverSettings.vectorEmbeddingBaseUrl,
+    () => {
+      retrieverDiagnostics.value = null
+      retrieverProbe.value = null
+      retrieverEmbeddingModels.value = []
+    },
+  )
+
+  watch(
+    () => retrieverSettings.vectorQdrantBaseUrl,
+    () => {
+      retrieverDiagnostics.value = null
+      retrieverProbe.value = null
+      retrieverCollections.value = []
     },
   )
 
@@ -530,6 +754,27 @@ export function useAegisWorkspace() {
     promptProfiles.value = (settings.profiles ?? []).map(clonePromptProfile)
   }
 
+  function applyRetrieverSettingsView(settings: RetrieverSettingsView) {
+    currentRetrieverSettings.value = { ...settings }
+    retrieverSettings.provider = settings.provider ?? 'embedded'
+    retrieverSettings.strategy = settings.strategy ?? 'hybrid'
+    retrieverSettings.resultLimit = settings.result_limit ?? 6
+    retrieverSettings.candidateLimit = settings.candidate_limit ?? 80
+    retrieverSettings.vectorEmbeddingProvider = settings.vector_embedding_provider ?? 'hash'
+    retrieverSettings.vectorEmbeddingBaseUrl = settings.vector_embedding_base_url?.trim() || DEFAULT_LLM_BASE_URL
+    retrieverSettings.vectorEmbeddingApiKey = ''
+    retrieverSettings.vectorEmbeddingModel = settings.vector_embedding_model?.trim() || ''
+    retrieverSettings.vectorEmbeddingDimensions = settings.vector_embedding_dimensions ?? 128
+    retrieverSettings.vectorEmbeddingTimeoutSeconds = settings.vector_embedding_timeout_seconds ?? 15
+    retrieverSettings.vectorIndexBackend = settings.vector_index_backend ?? 'memory'
+    retrieverSettings.vectorQdrantBaseUrl = settings.vector_qdrant_base_url?.trim() || 'http://qdrant:6333'
+    retrieverSettings.vectorQdrantApiKey = ''
+    retrieverSettings.vectorQdrantCollection = settings.vector_qdrant_collection?.trim() || 'aegis_knowledge'
+    retrieverSettings.vectorQdrantTimeoutSeconds = settings.vector_qdrant_timeout_seconds ?? 10
+    vectorEmbeddingAPIKeyConfigured.value = Boolean(settings.vector_embedding_api_key_configured)
+    vectorQdrantAPIKeyConfigured.value = Boolean(settings.vector_qdrant_api_key_configured)
+  }
+
   function buildLLMSettingsInput(): LLMSettingsInput {
     const apiKey = llmSettings.apiKey.trim()
     const input: LLMSettingsInput = {
@@ -551,6 +796,40 @@ export function useAegisWorkspace() {
     return {
       profiles: promptProfiles.value.map(clonePromptProfile),
     }
+  }
+
+  function buildRetrieverSettingsInput(): RetrieverSettingsInput {
+    const input: RetrieverSettingsInput = {
+      provider: retrieverSettings.provider,
+      strategy: retrieverSettings.strategy,
+      result_limit: retrieverSettings.resultLimit,
+      candidate_limit: retrieverSettings.candidateLimit,
+      vector_embedding_provider: retrieverSettings.vectorEmbeddingProvider,
+      vector_embedding_base_url: retrieverSettings.vectorEmbeddingBaseUrl.trim() || DEFAULT_LLM_BASE_URL,
+      vector_embedding_model: retrieverSettings.vectorEmbeddingModel.trim(),
+      vector_embedding_dimensions: retrieverSettings.vectorEmbeddingDimensions,
+      vector_embedding_timeout_seconds: retrieverSettings.vectorEmbeddingTimeoutSeconds,
+      vector_index_backend: retrieverSettings.vectorIndexBackend,
+      vector_qdrant_base_url: retrieverSettings.vectorQdrantBaseUrl.trim(),
+      vector_qdrant_collection: retrieverSettings.vectorQdrantCollection.trim(),
+      vector_qdrant_timeout_seconds: retrieverSettings.vectorQdrantTimeoutSeconds,
+    }
+
+    const embeddingKey = retrieverSettings.vectorEmbeddingApiKey.trim()
+    if (embeddingKey) {
+      input.vector_embedding_api_key = embeddingKey
+    } else if (vectorEmbeddingAPIKeyConfigured.value) {
+      input.keep_existing_vector_embedding_api_key = true
+    }
+
+    const qdrantKey = retrieverSettings.vectorQdrantApiKey.trim()
+    if (qdrantKey) {
+      input.vector_qdrant_api_key = qdrantKey
+    } else if (vectorQdrantAPIKeyConfigured.value) {
+      input.keep_existing_vector_qdrant_api_key = true
+    }
+
+    return input
   }
 
   async function loadLLMSettingsOnly() {
@@ -587,8 +866,23 @@ export function useAegisWorkspace() {
     }
   }
 
+  async function loadRetrieverSettingsOnly() {
+    loading.retriever = true
+    retrieverSettingsError.value = ''
+
+    try {
+      const response = await getRetrieverSettings(config.value)
+      applyRetrieverSettingsView(response.data)
+      await syncRetrieverOptions({ silent: true })
+    } catch (error) {
+      retrieverSettingsError.value = getErrorMessage(error)
+    } finally {
+      loading.retriever = false
+    }
+  }
+
   async function prepareSettingsPanel() {
-    await Promise.all([loadLLMSettingsOnly(), loadPromptSettingsOnly()])
+    await Promise.all([loadLLMSettingsOnly(), loadPromptSettingsOnly(), loadRetrieverSettingsOnly()])
   }
 
   async function restoreLLMSettings() {
@@ -616,6 +910,17 @@ export function useAegisWorkspace() {
 
     applyPromptSettingsView(currentPromptSettings.value)
     promptSettingsError.value = ''
+  }
+
+  async function restoreRetrieverSettings() {
+    if (!currentRetrieverSettings.value) {
+      await loadRetrieverSettingsOnly()
+      return
+    }
+
+    applyRetrieverSettingsView(currentRetrieverSettings.value)
+    retrieverSettingsError.value = ''
+    await syncRetrieverOptions({ silent: true })
   }
 
   async function fetchLLMModels(options?: { silent?: boolean }) {
@@ -690,6 +995,161 @@ export function useAegisWorkspace() {
       notifyError(message)
     } finally {
       loading.savePrompts = false
+    }
+  }
+
+  async function saveRetrieverConfiguration() {
+    if (!canSaveRetrieverSettings.value) {
+      notifyError('请先补全检索后端和向量服务信息，再保存设置。')
+      return
+    }
+
+    loading.saveRetriever = true
+    retrieverSettingsError.value = ''
+
+    try {
+      const response = await saveRetrieverSettings(config.value, buildRetrieverSettingsInput())
+      applyRetrieverSettingsView(response.data)
+      await syncRetrieverOptions({ silent: true, preferSelection: false })
+      notifySuccess('检索设置已保存并立即生效。')
+    } catch (error) {
+      const message = getErrorMessage(error)
+      retrieverSettingsError.value = message
+      notifyError(message)
+    } finally {
+      loading.saveRetriever = false
+    }
+  }
+
+  async function testRetrieverConfiguration() {
+    if (!canTestRetrieverSettings.value) {
+      notifyError('请先补全检索诊断所需的连接信息。')
+      return
+    }
+
+    loading.testRetriever = true
+    retrieverSettingsError.value = ''
+
+    try {
+      const response = await testRetrieverSettings(config.value, buildRetrieverSettingsInput())
+      retrieverDiagnostics.value = response.data
+      await syncRetrieverOptions({ silent: true, preferSelection: false })
+      if (response.data.overall_status === 'ok') {
+        notifySuccess('检索连接测试通过。')
+      } else {
+        notifyWarning('检索连接测试发现问题，请查看诊断结果。')
+      }
+    } catch (error) {
+      const message = getErrorMessage(error)
+      retrieverSettingsError.value = message
+      notifyError(message)
+    } finally {
+      loading.testRetriever = false
+    }
+  }
+
+  async function applySuggestedRetrieverDefaults() {
+    loading.probeRetriever = true
+    retrieverSettingsError.value = ''
+
+    try {
+      const response = await probeRetrieverSettings(config.value, buildRetrieverSettingsInput())
+      retrieverProbe.value = response.data
+      applyRetrieverSettingsView(response.data.recommended_settings)
+      await syncRetrieverOptions({ silent: true, preferSelection: true })
+
+      if (response.data.checks.some((check) => check.status === 'ok')) {
+        notifySuccess('已根据当前环境填充检索建议。')
+      } else {
+        notifyWarning('已应用基础检索建议，请查看环境探测结果。')
+      }
+    } catch (error) {
+      const message = getErrorMessage(error)
+      retrieverSettingsError.value = message
+      notifyError(message)
+    } finally {
+      loading.probeRetriever = false
+    }
+  }
+
+  async function fetchRetrieverEmbeddingModels(options?: { silent?: boolean; preferSelection?: boolean }) {
+    loading.retrieverModels = true
+    retrieverSettingsError.value = ''
+
+    try {
+      const response = await listRetrieverEmbeddingModels(config.value, buildRetrieverSettingsInput())
+      retrieverEmbeddingModels.value = response.data.items ?? []
+      if (
+        (!retrieverSettings.vectorEmbeddingModel.trim() || options?.preferSelection) &&
+        retrieverEmbeddingModels.value[0]?.id
+      ) {
+        retrieverSettings.vectorEmbeddingModel = retrieverEmbeddingModels.value[0].id
+      }
+      if (!options?.silent) {
+        notifySuccess('可用 Embedding 模型列表已更新。')
+      }
+    } catch (error) {
+      const message = getErrorMessage(error)
+      retrieverSettingsError.value = message
+      if (!options?.silent) {
+        notifyError(message)
+      }
+    } finally {
+      loading.retrieverModels = false
+    }
+  }
+
+  async function fetchRetrieverCollections(options?: { silent?: boolean; preferSelection?: boolean }) {
+    loading.retrieverCollections = true
+    retrieverSettingsError.value = ''
+
+    try {
+      const response = await listRetrieverCollections(config.value, buildRetrieverSettingsInput())
+      retrieverCollections.value = response.data.items ?? []
+      if (
+        (!retrieverSettings.vectorQdrantCollection.trim() || options?.preferSelection) &&
+        retrieverCollections.value[0]?.id
+      ) {
+        retrieverSettings.vectorQdrantCollection = retrieverCollections.value[0].id
+      }
+      if (!options?.silent) {
+        notifySuccess('可用集合列表已更新。')
+      }
+    } catch (error) {
+      const message = getErrorMessage(error)
+      retrieverSettingsError.value = message
+      if (!options?.silent) {
+        notifyError(message)
+      }
+    } finally {
+      loading.retrieverCollections = false
+    }
+  }
+
+  async function syncRetrieverOptions(options?: { silent?: boolean; preferSelection?: boolean }) {
+    if (!usesVectorStoreRetriever.value) {
+      retrieverEmbeddingModels.value = []
+      retrieverCollections.value = []
+      return
+    }
+
+    const jobs: Promise<unknown>[] = []
+    const hasEmbeddingKey =
+      vectorEmbeddingAPIKeyConfigured.value || retrieverSettings.vectorEmbeddingApiKey.trim().length > 0
+    if (usesOpenAIEmbeddings.value && hasEmbeddingKey) {
+      jobs.push(fetchRetrieverEmbeddingModels(options))
+    } else {
+      retrieverEmbeddingModels.value = []
+    }
+
+    if (usesQdrantIndex.value && retrieverSettings.vectorQdrantBaseUrl.trim()) {
+      jobs.push(fetchRetrieverCollections(options))
+    } else {
+      retrieverCollections.value = []
+    }
+
+    if (jobs.length > 0) {
+      await Promise.all(jobs)
     }
   }
 
@@ -1188,11 +1648,21 @@ export function useAegisWorkspace() {
     canDisableExternalLLM,
     canSaveLLMSettings,
     canSavePromptSettings,
+    canProbeRetrieverSettings,
+    canSaveRetrieverSettings,
+    canTestRetrieverSettings,
     createError,
     currentPromptSettings,
+    currentRetrieverSettings,
+    retrieverDiagnostics,
+    retrieverProbe,
+    retrieverCollections,
+    retrieverEmbeddingModels,
     detailError,
     detailOpen,
     fetchLLMModels,
+    fetchRetrieverCollections,
+    fetchRetrieverEmbeddingModels,
     hasAdminToken,
     health,
     humanReviewForm,
@@ -1226,9 +1696,17 @@ export function useAegisWorkspace() {
     promptProfiles,
     promptSettingsDirty,
     promptSettingsError,
+    retrieverSettings,
+    retrieverSettingsDirty,
+    retrieverSettingsError,
+    retrieverSettingsHint,
+    restoreRetrieverSettings,
     saveConnection,
     saveLLMConfiguration,
     savePromptConfiguration,
+    applySuggestedRetrieverDefaults,
+    saveRetrieverConfiguration,
+    testRetrieverConfiguration,
     disableExternalLLM,
     restoreLLMSettings,
     restorePromptSettings,
@@ -1239,6 +1717,11 @@ export function useAegisWorkspace() {
     submitReview,
     taskVersions,
     usesExternalLLM,
+    usesOpenAIEmbeddings,
+    usesQdrantIndex,
+    usesVectorStoreRetriever,
+    vectorEmbeddingAPIKeyConfigured,
+    vectorQdrantAPIKeyConfigured,
     canStartNewVersion,
     versionsError,
     workspaceError,

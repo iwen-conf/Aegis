@@ -79,3 +79,24 @@ func TestReviewRunnerStartPropagatesErrors(t *testing.T) {
 		t.Fatalf("expected error %v, got %v", expectedErr, err)
 	}
 }
+
+func TestReviewRunnerResumeDelegatesToLifecycle(t *testing.T) {
+	expected := &domain.ContractReviewTask{
+		TaskID:       "review_789",
+		Status:       domain.TaskStatusCompleted,
+		CurrentStage: domain.StageReport,
+		UpdatedAt:    time.Unix(1700000200, 0),
+	}
+
+	runner := NewReviewRunner(&stubLifecycle{task: expected})
+	task, runtime, err := runner.Resume(context.Background(), expected.TaskID, domain.ResumeReviewRequest{
+		Reviewer: "法务负责人",
+		Action:   "approved",
+	})
+	if err != nil {
+		t.Fatalf("Resume() returned error: %v", err)
+	}
+	if task.TaskID != expected.TaskID || runtime.TaskID != expected.TaskID {
+		t.Fatalf("expected resume to return task %s, got task=%s runtime=%s", expected.TaskID, task.TaskID, runtime.TaskID)
+	}
+}

@@ -53,7 +53,7 @@ func New() (*Application, error) {
 		return nil, err
 	}
 
-	knowledgeStore, closeRetriever, err := buildKnowledgeStore(context.Background(), cfg, logger)
+	retrieverSettingsManager, err := NewRetrieverSettingsManager(context.Background(), cfg, logger)
 	if err != nil {
 		_ = closeAlertDispatcher()
 		_ = closeCheckpointStore()
@@ -64,7 +64,7 @@ func New() (*Application, error) {
 
 	promptSettingsManager, err := NewPromptSettingsManager(context.Background(), cfg)
 	if err != nil {
-		_ = closeRetriever()
+		_ = retrieverSettingsManager.Close()
 		_ = closeAlertDispatcher()
 		_ = closeCheckpointStore()
 		_ = closeIdempotencyStore()
@@ -72,9 +72,9 @@ func New() (*Application, error) {
 		return nil, err
 	}
 
-	llmSettingsManager, err := NewLLMSettingsManager(context.Background(), cfg, logger, knowledgeStore, promptSettingsManager)
+	llmSettingsManager, err := NewLLMSettingsManager(context.Background(), cfg, logger, retrieverSettingsManager, promptSettingsManager)
 	if err != nil {
-		_ = closeRetriever()
+		_ = retrieverSettingsManager.Close()
 		_ = closeAlertDispatcher()
 		_ = closeCheckpointStore()
 		_ = closeIdempotencyStore()
@@ -93,7 +93,7 @@ func New() (*Application, error) {
 		checkpointStore,
 	)
 	if err != nil {
-		_ = closeRetriever()
+		_ = retrieverSettingsManager.Close()
 		_ = closeAlertDispatcher()
 		_ = closeCheckpointStore()
 		_ = closeIdempotencyStore()
@@ -103,10 +103,10 @@ func New() (*Application, error) {
 
 	reviewService := service.NewReviewService(reviewEngine, taskStore, idempotencyStore, reportBuilder)
 	reviewRunner := adkrunner.NewReviewRunner(reviewService)
-	knowledgeService := service.NewKnowledgeService(knowledgeStore)
+	knowledgeService := service.NewKnowledgeService(retrieverSettingsManager)
 	authConfig, err := buildAuthConfig(cfg)
 	if err != nil {
-		_ = closeRetriever()
+		_ = retrieverSettingsManager.Close()
 		_ = closeAlertDispatcher()
 		_ = closeCheckpointStore()
 		_ = closeIdempotencyStore()
@@ -114,7 +114,7 @@ func New() (*Application, error) {
 		return nil, err
 	}
 
-	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, llmSettingsManager, promptSettingsManager, authConfig)
+	handler := httptransport.NewHandler(logger, reviewService, reviewRunner, knowledgeService, llmSettingsManager, promptSettingsManager, retrieverSettingsManager, authConfig)
 
 	server := handler.Routes(
 		hertzserver.WithHostPorts(cfg.HTTPAddr),
@@ -126,7 +126,7 @@ func New() (*Application, error) {
 		logger: logger,
 		server: server,
 		closers: []closeFunc{
-			closeRetriever,
+			retrieverSettingsManager.Close,
 			closeAlertDispatcher,
 			closeCheckpointStore,
 			closeIdempotencyStore,
