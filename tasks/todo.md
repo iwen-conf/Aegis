@@ -1,5 +1,26 @@
 # Aegis Delivery
 
+## Production Hardening Plan
+
+- [ ] Externalize specialist prompts into runtime-managed settings and expose admin read/write APIs.
+- [ ] Add a visual prompt management panel in the web workspace so business teams can adjust expert instructions without redeploying the backend.
+- [ ] Replace the OpenAI-compatible reviewer's single-shot request path with retry, backoff, rate limiting, and fallback behavior.
+- [ ] Upgrade external-model specialists from static prompt calls to tool-capable ReAct agents with knowledge lookup and external reference lookup.
+- [ ] Add degraded-path handling so a single specialist failure does not fail the full review task by default.
+- [ ] Add focused tests for prompt settings, reviewer resilience, rule-based fallback, report/rules/domain behavior, and updated HTTP/admin surfaces.
+- [ ] Re-run formatting, Go tests, frontend type/build checks, and coverage measurement.
+
+## Production Hardening Notes
+
+- Baseline findings from the current codebase:
+- `internal/infrastructure/model/openai/prompt.go` hardcodes all expert prompts and output instructions.
+- `internal/infrastructure/model/openai/reviewer.go` performs one direct `/chat/completions` call with no retry, backoff, rate limiting, or graceful fallback.
+- The runtime path uses `ports.SpecialistReviewer` directly inside `internal/workflow/review/engine.go`, so specialist failures currently bubble up as task failure.
+- `internal/flow/react` and `internal/flow/host` exist, but the contract-review runtime does not use them yet.
+- Retrieval is currently tag/ILIKE matching plus direct prompt stuffing, with no chunk budget, rerank stage, or prompt-context budget enforcement.
+- Admin access is still protected by one static bearer token with no RBAC or tenant isolation.
+- `go test ./... -coverprofile=/tmp/aegis.cover` currently reports total statement coverage of `40.4%`.
+
 ## Documentation Review
 
 - [x] Inspect the existing `docs/` source and extract its section structure.
@@ -691,3 +712,19 @@
 - Verified the task entered `awaiting_human_review` with `resume_action=submit_human_review` and exported both JSON and Markdown reports.
 - Saved final deliverables to `output/doc/aegis-contract-risk-sample-review-report.json`, `output/doc/aegis-contract-risk-sample-review-report.md`, and `output/doc/aegis-contract-risk-sample-analysis.md`.
 - Confirmed the sample triggered all eight expected findings and documented the main product gaps: coarse evidence attachment, brittle lexical matching, internal status values in exports, and missing clause-level positioning.
+
+## Backend Foundations Recovery Plan
+
+- [x] Refactor `internal/workflow/review/engine.go` to use native Eino checkpoint persistence and graph resume instead of manual status patching.
+- [x] Extend checkpoint storage so it preserves both business checkpoint metadata and raw graph checkpoint bytes.
+- [x] Add focused unit tests for engine completion, interrupt persistence, and resume continuation.
+- [x] Replace `internal/flow/react` and `internal/flow/host` placeholders with runnable Eino-backed implementations.
+- [x] Re-run `gofmt` and `go test ./...`, then record the verification result.
+
+## Backend Foundations Recovery Review
+
+- Reworked `internal/workflow/review/engine.go` so human review now interrupts inside the Eino graph, persists native checkpoint bytes through `compose.WithCheckPointStore`, and resumes by targeting stored interrupt IDs instead of manually forcing `task.Status = completed`.
+- Extended checkpoint storage contracts and memory / Redis implementations to keep both business metadata and raw graph checkpoint state under the same checkpoint ID.
+- Added direct engine coverage in `internal/workflow/review/engine_test.go` for standard completion, human-review interruption with persisted graph bytes, and resume continuation through the graph to the final report.
+- Replaced `internal/flow/react` and `internal/flow/host` placeholder packages with runnable Eino-backed implementations, including an OpenAI-compatible tool-calling model adapter path and protocol-level tests that exercise real ReAct and host multi-agent flows through `httptest` servers.
+- Updated the resume helper and affected service tests to align with the new native checkpoint contract, then verified the result with `gofmt -w ...` and `go test ./...`.

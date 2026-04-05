@@ -10,3 +10,11 @@
 - When the user explicitly requires `Vue + Element Plus`, do not optimize the UI stack away into custom primitives; preserve Element Plus as the visible base component system and only customize around it.
 - When the user says the UI has too many rounded corners, reduce radius from both sides at once: lower the Element Plus global radius tokens and tighten any page-level hard-coded `rounded-*` classes instead of only tweaking one or two cards.
 - When the user asks for functionality only, do not silently expand scope into OpenAPI or YAML contract work unless they explicitly ask for API-spec updates.
+
+## 2026-04-05
+
+- When the user calls out missing backend foundations, stop spending cycles on frontend polish or documentation and first close the architecture gaps with tests, runnable workflow code, and persistence that follows the framework's native recovery path.
+- When the repository claims multi-agent behavior, verify the live runtime path actually uses tool-capable agents or arbitration logic; do not mistake parallel prompt variants for real agent execution.
+- Do not hardcode business-owned prompts in Go source when the product requires frequent policy tuning. Move them into runtime-managed settings with an admin editing surface before calling the system production-ready.
+- Before calling the retrieval layer production-ready, check for context budgeting, selection limits, and ranking behavior. Simple snippet stuffing is not enough for large legal corpora.
+- Treat external LLM availability as a reliability problem, not just a timeout knob. Production paths need retry, backoff, rate limiting, and a defined degradation mode.
