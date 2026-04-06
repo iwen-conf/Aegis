@@ -86,6 +86,8 @@ test.beforeEach(async ({ request }) => {
 test('can fetch model options and save external model settings', async ({ page, request }) => {
   await page.goto('/')
   await page.getByTestId('open-settings').click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.getByTestId('settings-tab-llm').click()
 
   await expect(page.getByText('当前服务端使用内置审查模式。')).toBeVisible()
 
@@ -98,7 +100,12 @@ test('can fetch model options and save external model settings', async ({ page, 
 
   await expect(page.getByTestId('save-llm-settings')).toBeEnabled()
 
+  const saveResponsePromise = page.waitForResponse((response) => {
+    return response.request().method() === 'PUT' && response.url().endsWith('/v1/admin/settings/llm')
+  })
   await page.getByTestId('save-llm-settings').click()
+  const saveResponse = await saveResponsePromise
+  expect(saveResponse.ok()).toBeTruthy()
 
   const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`, {
     headers: authHeaders,
@@ -122,11 +129,18 @@ test('can clear a saved access key while staying on the built-in reviewer', asyn
 
   await page.goto('/')
   await page.getByTestId('open-settings').click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.getByTestId('settings-tab-llm').click()
 
   await expect(page.getByText('当前服务端使用内置审查模式，但仍保留了一份已保存的外部访问密钥。')).toBeVisible()
   await expect(page.getByTestId('clear-llm-api-key')).toBeEnabled()
 
+  const clearResponsePromise = page.waitForResponse((response) => {
+    return response.request().method() === 'PUT' && response.url().endsWith('/v1/admin/settings/llm')
+  })
   await page.getByTestId('clear-llm-api-key').click()
+  const clearResponse = await clearResponsePromise
+  expect(clearResponse.ok()).toBeTruthy()
 
   const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`, {
     headers: authHeaders,

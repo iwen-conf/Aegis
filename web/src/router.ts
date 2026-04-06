@@ -33,6 +33,12 @@ const router = createRouter({
       component: () => import('@/pages/KnowledgePage.vue'),
       meta: { title: '知识库', icon: 'reading' as const },
     },
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('@/pages/SettingsPage.vue'),
+      meta: { title: '系统设置', icon: 'setting' as const },
+    },
   ],
   scrollBehavior(_to, _from, savedPosition) {
     return savedPosition || { top: 0 }
