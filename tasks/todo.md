@@ -1,5 +1,46 @@
 # Aegis Delivery
 
+## Queue Page Sync Fix Plan
+
+- [x] Convert `useAegisWorkspace()` into a shared singleton so sidebar and routed pages read the same workspace state.
+- [x] Add a focused regression test covering repeated `useAegisWorkspace()` calls.
+- [x] Re-run frontend verification for the queue page fix.
+
+## Queue Page Sync Fix Review
+
+- Converted `web/src/composables/useAegisWorkspace.ts` into a shared singleton so the sidebar, routed pages, and detail drawer reuse the same workspace state.
+- Added stable queue-specific test hooks in the sidebar badge and queue header count to support focused regression coverage.
+- Added `web/e2e/queue-page.spec.ts` with mocked workspace responses to verify that the queue page shows the same pending-contract state as the sidebar.
+- Re-ran `cd web && npm run build` and `cd web && npm run e2e -- queue-page.spec.ts`.
+
+## Task Table Alignment Fix Review
+
+- Changed `web/src/components/TaskTable.vue` back to a fixed-layout Element Plus table so column widths stay stable between the header and content areas.
+- Replaced the row-level `::before` accent in `web/src/style.css` with a first-cell inset highlight, preventing Chromium from treating the pseudo-element like an extra table cell.
+- Added `web/e2e/task-table-layout.spec.ts` to verify that each header cell stays aligned with the first data row under mocked contract data.
+- Re-ran `cd web && npm run e2e -- task-table-layout.spec.ts` and `cd web && npm run build`.
+
+## Knowledge Management Plan
+
+- [x] Add frontend API helpers and workspace actions for knowledge save, import, and delete.
+- [x] Add a knowledge management panel for single-item maintenance and JSON import.
+- [x] Clarify the Embedding configuration entry in the product UI.
+- [x] Re-run focused frontend verification for the knowledge workflow.
+
+## Knowledge Management Review
+
+- Added frontend knowledge management API calls and shared workspace actions for single-item save, bulk JSON import, and delete.
+- Upgraded the knowledge page with a maintenance panel for single-item editing, whole-library JSON import, and in-list edit/delete actions.
+- Added explicit product guidance showing that Embedding configuration lives under `系统设置 > 检索设置`, and clarified the conditions under which the Embedding model selector appears.
+- Added `web/e2e/knowledge-management.spec.ts` to verify knowledge save, delete, and import against mocked backend responses.
+- Re-ran `cd web && npm run build`, `cd web && npm run e2e -- knowledge-management.spec.ts`, and `cd web && npm run e2e -- llm-settings.spec.ts`.
+
+## Dashboard Queue Preview Review
+
+- Reworked the dashboard `待处理队列` preview so it no longer embeds a full-width task table inside a narrow side column.
+- Widened the queue side of the overview layout and replaced the preview with compact queue cards that fit the available space better while still preserving direct open and resume actions.
+- Re-ran `cd web && npm run build`.
+
 ## Production Hardening Plan
 
 - [x] Externalize specialist prompts into runtime-managed settings and expose admin read/write APIs.

@@ -21,3 +21,8 @@
 - When a product document defines a hard upload boundary, implement it as a layered guardrail: transport headroom for legitimate requests, business-rule validation for the exact file limit, and customer-facing error copy that hides raw framework failures.
 - When a delivery checklist doubles as audit evidence, update its `[ ]` and `[x]` state in the same change as the implementation. A stale checklist erodes trust even when the code is already correct.
 - Before marking an architecture feature complete, trace it from the HTTP entrypoint through the workflow port and the default runtime configuration to the concrete implementation that actually executes in production.
+
+## 2026-04-06
+
+- When a configuration panel shows advanced fields only under specific selections, add explicit in-product guidance for how to reveal those fields; do not assume users will infer hidden conditions like “switch to vector retrieval first”.
+- Do not place a dense multi-column data table into a narrow dashboard side rail. For overview surfaces, switch to a compact preview pattern or widen the content area instead of forcing a full table into insufficient width.
