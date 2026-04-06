@@ -4,12 +4,14 @@ import { ElMessage } from 'element-plus'
 import {
   createReviewFromFile,
   createReviewFromText,
+  deleteKnowledge,
   exportReviewReport,
   getAdminOverview,
   getErrorMessage,
   getHealth,
   getLLMSettings,
   getPromptSettings,
+  importKnowledge,
   probeRetrieverSettings,
   getRetrieverSettings,
   getReviewRuntime,
@@ -23,6 +25,7 @@ import {
   listReviewVersions,
   listReviews,
   rerunReview,
+  upsertKnowledge,
   savePromptSettings,
   saveRetrieverSettings,
   saveLLMSettings,
@@ -36,6 +39,7 @@ import type {
   CreateReviewSubmission,
   HealthPayload,
   HumanReviewSubmission,
+  KnowledgeCatalog,
   KnowledgeCategory,
   KnowledgeSnippet,
   KnowledgeSummary,
@@ -152,7 +156,7 @@ function triggerDownload(blob: Blob, fileName: string) {
   }, 0)
 }
 
-export function useAegisWorkspace() {
+function createAegisWorkspace() {
   const initialBaseUrl = normalizeWorkspaceBaseUrl(
     readStoredValue(BASE_URL_STORAGE_KEY, import.meta.env.VITE_AEGIS_BASE_URL ?? ''),
   )
@@ -262,6 +266,9 @@ export function useAegisWorkspace() {
     retrieverModels: false,
     retrieverCollections: false,
     knowledge: false,
+    saveKnowledge: false,
+    importKnowledge: false,
+    deleteKnowledge: false,
     create: false,
     detail: false,
     report: false,
@@ -1260,6 +1267,58 @@ export function useAegisWorkspace() {
     }
   }
 
+  async function saveKnowledgeSnippet(category: KnowledgeCategory, snippet: KnowledgeSnippet) {
+    loading.saveKnowledge = true
+    adminError.value = ''
+
+    try {
+      await upsertKnowledge(config.value, { category, snippet })
+      await loadKnowledgeCatalogOnly()
+      notifySuccess('知识条目已保存。')
+    } catch (error) {
+      const message = getErrorMessage(error)
+      adminError.value = message
+      notifyError(message)
+    } finally {
+      loading.saveKnowledge = false
+    }
+  }
+
+  async function importKnowledgeCatalog(catalog: KnowledgeCatalog) {
+    loading.importKnowledge = true
+    adminError.value = ''
+
+    try {
+      const response = await importKnowledge(config.value, catalog)
+      knowledgeSummary.value = response.data
+      await loadKnowledgeCatalogOnly()
+      notifySuccess('知识库已更新。')
+    } catch (error) {
+      const message = getErrorMessage(error)
+      adminError.value = message
+      notifyError(message)
+    } finally {
+      loading.importKnowledge = false
+    }
+  }
+
+  async function deleteKnowledgeSnippet(category: KnowledgeCategory, snippetID: string) {
+    loading.deleteKnowledge = true
+    adminError.value = ''
+
+    try {
+      await deleteKnowledge(config.value, category, snippetID)
+      await loadKnowledgeCatalogOnly()
+      notifySuccess('知识条目已删除。')
+    } catch (error) {
+      const message = getErrorMessage(error)
+      adminError.value = message
+      notifyError(message)
+    } finally {
+      loading.deleteKnowledge = false
+    }
+  }
+
   async function loadTaskVersions(taskID: string) {
     loading.versions = true
     versionsError.value = ''
@@ -1680,11 +1739,13 @@ export function useAegisWorkspace() {
     llmSettingsDirty,
     liveTaskCount,
     loading,
+    deleteKnowledgeSnippet,
     downloadSelectedReport,
     closeTaskDetail,
     clearSavedLLMAPIKey,
     loadHealthAndRecentTasks,
     loadKnowledgeOnly,
+    importKnowledgeCatalog,
     openTaskDetail,
     overview,
     prepareSettingsPanel,
@@ -1702,6 +1763,7 @@ export function useAegisWorkspace() {
     retrieverSettingsHint,
     restoreRetrieverSettings,
     saveConnection,
+    saveKnowledgeSnippet,
     saveLLMConfiguration,
     savePromptConfiguration,
     applySuggestedRetrieverDefaults,
@@ -1726,4 +1788,16 @@ export function useAegisWorkspace() {
     versionsError,
     workspaceError,
   }
+}
+
+type AegisWorkspace = ReturnType<typeof createAegisWorkspace>
+
+let workspaceInstance: AegisWorkspace | null = null
+
+export function useAegisWorkspace(): AegisWorkspace {
+  if (!workspaceInstance) {
+    workspaceInstance = createAegisWorkspace()
+  }
+
+  return workspaceInstance
 }

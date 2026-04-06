@@ -1,14 +1,18 @@
 import axios, { isAxiosError, type AxiosRequestConfig } from 'axios'
 
 import type {
+  ApiMessageResponse,
   ApiResponse,
   ContractReviewTask,
   CreateReviewFileSubmission,
   CreateReviewTextSubmission,
   HealthPayload,
   HumanReviewSubmission,
+  KnowledgeCatalog,
   KnowledgeCategory,
   KnowledgeListData,
+  KnowledgeUpsertInput,
+  KnowledgeSummary,
   LLMModelListData,
   LLMSettingsInput,
   LLMSettingsView,
@@ -158,6 +162,34 @@ export function listKnowledge(config: WorkspaceConfig, query: KnowledgeListQuery
       limit: query.limit,
       q: query.q,
     }),
+  })
+}
+
+export function upsertKnowledge(config: WorkspaceConfig, input: KnowledgeUpsertInput) {
+  return requestJSON<ApiMessageResponse>(config, {
+    url: '/v1/admin/knowledge',
+    method: 'POST',
+    data: input,
+  })
+}
+
+export function deleteKnowledge(
+  config: WorkspaceConfig,
+  category: KnowledgeCategory,
+  snippetID: string,
+) {
+  return requestJSON<ApiMessageResponse>(config, {
+    url: `/v1/admin/knowledge/${encodeURIComponent(snippetID)}`,
+    method: 'DELETE',
+    params: buildParams({ category }),
+  })
+}
+
+export function importKnowledge(config: WorkspaceConfig, catalog: KnowledgeCatalog) {
+  return requestJSON<ApiResponse<KnowledgeSummary>>(config, {
+    url: '/v1/admin/knowledge/import',
+    method: 'POST',
+    data: catalog,
   })
 }
 

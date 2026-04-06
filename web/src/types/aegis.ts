@@ -199,6 +199,16 @@ export interface KnowledgeSummary {
   updated_at?: string
 }
 
+export interface KnowledgeUpsertInput {
+  category: KnowledgeCategory
+  snippet: KnowledgeSnippet
+}
+
+export interface KnowledgeCatalog {
+  clauses: KnowledgeSnippet[]
+  precedents: KnowledgeSnippet[]
+}
+
 export interface ReviewTaskListData {
   items: ReviewTaskSummary[]
   count?: number
