@@ -1,0 +1,18 @@
+{
+  "contractName": "E2E高风险定制开发合同-070582",
+  "submitUrl": null,
+  "contractsUrl": null,
+  "taskId": null,
+  "foundInList": false,
+  "ready": false,
+  "summaryText": "",
+  "nextStepText": "",
+  "roleSummaries": [],
+  "riskItems": [],
+  "bodyText": "",
+  "screenshots": [
+    "/Users/iluwen/Documents/Code/Workspace/Go/AI_Agents/Aegis/reports/2026-04-06_合同审查_真实路径/screenshots/04-playwright-submit-filled.png",
+    "/Users/iluwen/Documents/Code/Workspace/Go/AI_Agents/Aegis/reports/2026-04-06_合同审查_真实路径/screenshots/99-playwright-error.png"
+  ],
+  "error": "TimeoutError: page.waitForResponse: Timeout 30000ms exceeded while waiting for event \"response\""
+}

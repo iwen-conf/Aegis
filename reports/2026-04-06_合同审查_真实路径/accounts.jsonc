@@ -1,0 +1,10 @@
+{
+  // No login credential required for this local verification flow.
+  "personas": [
+    {
+      "role": "local-review-operator",
+      "created_for_verification": false,
+      "notes": "Used the local browser flow without protected credentials."
+    }
+  ]
+}
