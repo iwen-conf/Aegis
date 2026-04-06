@@ -376,6 +376,14 @@ onMounted(() => {
                   </label>
                 </div>
 
+                <ElAlert
+                  v-if="!workspace.usesVectorStoreRetriever.value"
+                  type="info"
+                  title="如需配置 Embedding 模型，请先将“检索后端”切换为“向量检索”。切换后会显示向量生成方式、Embedding 服务地址和模型设置。"
+                  :closable="false"
+                  show-icon
+                />
+
                 <template v-if="workspace.usesVectorStoreRetriever.value">
                   <div class="grid gap-4 lg:grid-cols-2">
                     <label class="space-y-1.5">
@@ -394,6 +402,14 @@ onMounted(() => {
                       </ElSelect>
                     </label>
                   </div>
+
+                  <ElAlert
+                    v-if="!workspace.usesOpenAIEmbeddings.value"
+                    type="info"
+                    title="如需使用外部 Embedding 模型，请将“向量生成方式”切换为“OpenAI 兼容 Embeddings”。"
+                    :closable="false"
+                    show-icon
+                  />
 
                   <template v-if="workspace.usesOpenAIEmbeddings.value">
                     <div class="grid gap-4 lg:grid-cols-2">

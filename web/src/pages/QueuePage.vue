@@ -38,7 +38,13 @@ async function handleResumeTask(taskID: string) {
           <span class="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--app-muted)]" style="font-family: 'Inter', sans-serif;">
             QUEUE
           </span>
-          <span v-if="queueItems.length > 0" class="queue-label-count">{{ queueItems.length }}</span>
+          <span
+            v-if="queueItems.length > 0"
+            data-testid="queue-page-count"
+            class="queue-label-count"
+          >
+            {{ queueItems.length }}
+          </span>
         </span>
       </template>
 

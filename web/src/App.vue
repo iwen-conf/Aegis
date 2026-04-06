@@ -120,6 +120,7 @@ onBeforeUnmount(() => {
           <!-- Queue badge -->
           <span
             v-if="item.routeName === 'queue' && queueCount > 0"
+            data-testid="queue-nav-badge"
             class="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--app-danger)] px-1 text-[10px] font-bold text-white"
             style="font-family: 'Inter', sans-serif;"
           >

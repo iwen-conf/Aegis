@@ -49,9 +49,9 @@ const props = withDefaults(
   <ElTable
     v-else
     :data="props.items"
-    class="overflow-hidden rounded-[var(--radius-lg)]"
+    class="task-table overflow-hidden rounded-[var(--radius-lg)]"
     :border="false"
-    table-layout="auto"
+    table-layout="fixed"
     row-class-name="dark-table-row"
   >
     <ElTableColumn label="合同" min-width="200">

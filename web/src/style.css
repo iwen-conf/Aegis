@@ -424,14 +424,42 @@ a {
     background: var(--app-primary-soft);
   }
 
-  .dark-table-row::before {
-    content: '';
-    @apply absolute left-0 top-0 h-full w-0 transition-all duration-200;
-    background: var(--app-primary);
+  .dark-table-row:hover > td:first-child {
+    box-shadow: inset 3px 0 0 var(--app-primary);
   }
 
-  .dark-table-row:hover::before {
-    @apply w-[3px];
+  .queue-preview-list {
+    @apply space-y-3;
+  }
+
+  .queue-preview-grid {
+    @apply grid gap-4;
+  }
+
+  .queue-preview-item {
+    @apply rounded-[var(--radius-lg)] border border-[var(--app-line)] p-4 transition-all duration-200;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.78) 0%, rgba(248, 250, 252, 0.92) 100%);
+  }
+
+  .queue-preview-item:hover {
+    @apply border-[var(--app-line-hover)];
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+  }
+
+  .queue-preview-title {
+    @apply text-left text-sm font-semibold tracking-[-0.02em] text-[var(--app-ink)] transition-colors;
+  }
+
+  .queue-preview-title:hover {
+    color: var(--app-primary-strong);
+  }
+
+  .queue-preview-meta {
+    @apply mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--app-muted)];
+  }
+
+  .queue-preview-summary {
+    @apply mt-2 text-sm leading-6 text-[var(--app-muted-strong)];
   }
 
   /* ─── KNOWLEDGE CARD ─── */
@@ -723,5 +751,11 @@ a {
 
   .el-drawer {
     width: 100% !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  .queue-preview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
