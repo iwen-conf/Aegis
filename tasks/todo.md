@@ -1,5 +1,22 @@
 # Aegis Delivery
 
+## Project Multi-Contract Context Plan
+
+- [x] Add contract UUID and project context fields to review domain models, filters, and task summaries.
+- [x] Build dynamic project context assembly in the review service so contracts can bind by `project_id + contract_type` and keep stable `contract_id` across reruns.
+- [x] Expose project-aware review creation and project context query APIs, then wire the same inputs through the frontend submission form.
+- [x] Inject sibling-contract project context into specialist review prompts for cross-contract analysis.
+- [x] Add focused regression tests and re-run Go and frontend verification.
+
+## Project Multi-Contract Context Review
+
+- Added stable `contract_id` support to review tasks and summaries, plus optional `project_id` / `project_name` and a derived `project_context` snapshot for linked-contract views.
+- Extended review creation, rerun, get-detail, list, and export flows so the service can build dynamic project context from existing task history and keep the same contract identity across reruns.
+- Added `GET /v1/projects/:projectID`, plus `project_id` and `contract_id` filtering on `GET /v1/reviews`, so later multi-agent or operator flows can retrieve project-scoped contract context directly.
+- Enriched OpenAI-compatible specialist prompts with sibling-contract summaries from the same project so cross-contract analysis has direct context during review.
+- Updated the submit form and task detail drawer so users can create a new project context by name, continue an existing project by ID, and see the returned project/contract identifiers in the workspace.
+- Re-ran `go test ./...` and `cd web && npm run build`.
+
 ## Queue Page Sync Fix Plan
 
 - [x] Convert `useAegisWorkspace()` into a shared singleton so sidebar and routed pages read the same workspace state.
@@ -39,6 +56,144 @@
 
 - Reworked the dashboard `待处理队列` preview so it no longer embeds a full-width task table inside a narrow side column.
 - Widened the queue side of the overview layout and replaced the preview with compact queue cards that fit the available space better while still preserving direct open and resume actions.
+- Re-ran `cd web && npm run build`.
+
+## Dashboard Queue Primary-Area Review
+
+- Promoted the dashboard queue from a secondary preview into the page's main work area, with a dedicated primary contract spotlight, a guidance panel, and secondary queue cards below.
+- Removed the previous split between `当前下一步` and the queue preview so the homepage now communicates one clear priority instead of fragmenting the main task across separate cards.
+- Re-ran `cd web && npm run build`.
+
+## Dashboard Focus Hero Review
+
+- Reframed the top of the dashboard around a dedicated `当前工作焦点` hero, so the page now leads with the active queue state instead of treating it as one metric among several.
+- Moved the remaining operational counts into secondary metric cards, making the homepage hierarchy “what should I do now” first and “what is the broader status” second.
+- Re-ran `cd web && npm run build`.
+
+## Dashboard Support-Layer Review
+
+- Demoted `最近动态` from a full table into a lightweight recent-updates summary, so the dashboard keeps tables out of the homepage and preserves the focus on the current queue.
+- The overview now reads in three levels: current focus, pending detail, then recent updates.
+- Re-ran `cd web && npm run build`.
+
+## Dashboard Metrics Demotion Review
+
+- Replaced the secondary top-row metric cards with a lighter `运行概况` support rail so the homepage no longer presents the queue focus and broad metrics with equal visual weight.
+- Kept the same business signals, but changed their presentation from large cards to low-emphasis support rows beside the main focus area.
+- Re-ran `cd web && npm run build`.
+
+## Dashboard Entry Review
+
+- Replaced the generic `工作总览` heading with a task-oriented entry section that tells the user what to do next before they reach the focus area.
+- Added lightweight state chips and clearer top-level actions so the first screen now behaves like a work entry point instead of a dashboard title bar.
+- Re-ran `cd web && npm run build`.
+
+## Topbar Demotion Review
+
+- Reduced the global topbar from a page-level title treatment into a lighter context strip, so the main visual focus stays on the homepage content rather than the shell.
+- Replaced the prominent product title with a compact `Aegis / 当前页面` context label while keeping connection status and refresh controls available.
+- Re-ran `cd web && npm run build`.
+
+## Workbench Tone-Down Review
+
+- Removed the floating background orbs, reduced shell translucency, softened card shadows, and replaced high-energy gradients with flatter surfaces so the interface reads as a mature workbench instead of a demo page.
+- Simplified the primary button treatment and toned down hover/elevation behavior across cards and shell chrome.
+- Re-ran `cd web && npm run build`.
+
+## Dashboard Copy Compression Review
+
+- Shortened the dashboard's task-entry copy, support-rail descriptions, queue guidance, and recent-updates descriptions so the homepage reads like an operational workspace instead of a narrative explainer.
+- Kept the same actions and status signals while reducing repeated explanatory text and section noise.
+- Re-ran `cd web && npm run build`.
+
+## Drawer Copy Compression Review
+
+- Shortened the detail drawer's result copy, version hints, tab labels, empty states, alert wording, and human-review form placeholders so the detail view matches the rest of the workbench tone.
+- Kept the same structure and actions while removing repeated “说明型” phrasing inside the drawer.
+- Re-ran `cd web && npm run build`.
+
+## Shared Component Quieting Review
+
+- Reduced the default visual and copy weight of shared component patterns by tightening `SectionPanel` headers, shrinking section descriptions, and toning down global alert and empty-state presentation.
+- This makes repeated UI chrome quieter without having to rewrite every page by hand.
+- Re-ran `cd web && npm run build`.
+
+## Status Vocabulary Review
+
+- Standardized the short status and action vocabulary in shared format helpers and applied the new wording across badges, filters, queue states, drawer summaries, and common empty states.
+- Removed the remaining older long-form status phrases so the frontend now uses one compact phrase system for the same states.
+- Re-ran `rg` verification for the old phrases and `cd web && npm run build`.
+
+## Action Label Review
+
+- Unified the high-frequency action labels across the dashboard, tables, drawer, composer, knowledge page, and settings page around a shorter verb set such as `查看 / 处理 / 提交 / 保存 / 恢复 / 读取 / 检测 / 新建版本`.
+- Reduced duplicate long-form button wording so similar operations now read more consistently across the product.
+- Re-ran `cd web && npm run build`.
+
+## Action Label Tightening Review
+
+- Tightened the action system one step further by favoring a smaller set of verbs such as `打开 / 查看 / 处理 / 提交 / 保存 / 恢复 / 读取`, and reduced leftover long-form action text in the dashboard and drawer.
+- Kept the same destinations and behaviors while making the action language more compact and repeatable.
+- Re-ran `cd web && npm run build`.
+
+## Data Label Review
+
+- Unified the short labels used for summary data and section metadata across the dashboard, knowledge overview, and detail drawer, reducing variants like `结果状态 / 结果更新 / 历史版本 / 当前分类` into a tighter naming set.
+- Kept the same information structure while making the labels shorter and more predictable across pages.
+- Re-ran `cd web && npm run build`.
+
+## Section Title Review
+
+- Tightened the titles of recurring page panels and shared sections across the dashboard, queue, contracts, knowledge, settings, and detail drawer so similar levels now use shorter, more consistent names.
+- Kept the page flow intact while making headings feel more like a compact workbench taxonomy than standalone marketing-style titles.
+- Re-ran `cd web && npm run build`.
+
+## Alert And Notification Review
+
+- Shortened the alert, warning, and success language across composer validation, knowledge maintenance, settings notices, drawer alerts, and shared notification helpers.
+- Unified the reminder tone around shorter action-first phrasing such as `先补全 / 已保存 / 已更新 / 无法… / 可查看…`, reducing explanatory alert copy across the workbench.
+- Re-ran `cd web && npm run build`.
+
+## Terminology Consolidation Review
+
+- Continued consolidating the core noun system across router titles, dashboard labels, knowledge categories, drawer headings, and settings summaries so the product now relies on a smaller shared term set such as `首页 / 条款 / 案例 / 条目 / 队列 / 结果 / 版本 / 配置`.
+- Also shortened several remaining shared status hints in the workspace composable so helper copy aligns with the same terminology system.
+- Re-ran `cd web && npm run build`.
+
+## Button Hierarchy Review
+
+- Added a clearer shared action hierarchy in `style.css` for primary, secondary, warning, and link-style actions instead of relying on mixed page-level ad hoc styles.
+- Applied the shared action classes to the dashboard and contracts entry actions so navigation and task actions now read as one consistent hierarchy.
+- Re-ran `cd web && npm run build`.
+
+## Density Reduction Review
+
+- Reduced repeated secondary metadata in `TaskTable`, trimmed the knowledge-card tag stack, and simplified dashboard queue cards so dense list areas read faster without changing the underlying data or actions.
+- Tightened padding and metadata spacing in the repeated card/list patterns to better match the quieter workbench direction.
+- Re-ran `cd web && npm run build`.
+
+## Layout Rhythm Review
+
+- Added shared page rhythm classes for page wrappers, page headers, and narrow-page layouts, then applied them across the dashboard, submit, contracts, queue, knowledge, and settings pages.
+- This replaced scattered `space-y`, `max-w`, and page-header spacing patterns with one consistent vertical rhythm across the workbench.
+- Re-ran `cd web && npm run build`.
+
+## Form Rhythm Review
+
+- Added shared form rhythm helpers for form shells, two-column grids, form cards, notes, and action rows, then applied them to the submit flow, knowledge maintenance, and settings panels.
+- This reduces per-page spacing drift and makes the dense configuration and input surfaces feel like one system instead of separate handcrafted forms.
+- Re-ran `cd web && npm run build`.
+
+## Typography Scale Review
+
+- Added shared small-title and note-copy classes, then applied them to repeated card and drawer headings so local title sizes no longer drift page by page.
+- This starts to consolidate the typographic scale for subsection titles, card titles, and supporting note copy across forms, cards, and the detail drawer.
+- Re-ran `cd web && npm run build`.
+
+## Typography Scale Extension Review
+
+- Extended the shared title scale into the settings diagnostics, knowledge maintenance blocks, and detail drawer headers so fewer areas still rely on inline one-off title styles.
+- This pushes the frontend further toward a single reusable type hierarchy instead of many near-duplicate local heading patterns.
 - Re-ran `cd web && npm run build`.
 
 ## Production Hardening Plan

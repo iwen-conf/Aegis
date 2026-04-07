@@ -26,3 +26,5 @@
 
 - When a configuration panel shows advanced fields only under specific selections, add explicit in-product guidance for how to reveal those fields; do not assume users will infer hidden conditions like “switch to vector retrieval first”.
 - Do not place a dense multi-column data table into a narrow dashboard side rail. For overview surfaces, switch to a compact preview pattern or widen the content area instead of forcing a full table into insufficient width.
+- When the user says a dashboard improvement is still not enough, stop iterating on spacing tweaks and revisit the information hierarchy. A primary workflow area should be promoted structurally, not just widened visually.
+- When the user keeps asking to continue on a workbench UI, stop polishing isolated blocks and systematically reduce shell chrome, glow, and decorative gradients; mature workbench feeling comes from restraint across the whole frame, not one hero panel.
