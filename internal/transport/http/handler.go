@@ -61,12 +61,16 @@ type responseEnvelope struct {
 type createReviewRequest struct {
 	ContractName string `json:"contract_name"`
 	ContractType string `json:"contract_type"`
+	ProjectID    string `json:"project_id"`
+	ProjectName  string `json:"project_name"`
 	Content      string `json:"content"`
 }
 
 type listReviewsQuery struct {
 	Status       string
 	ContractType string
+	ContractID   string
+	ProjectID    string
 	Query        string
 	Limit        int
 }
@@ -183,6 +187,9 @@ func (h *Handler) Routes(opts ...config.Option) *server.Hertz {
 	reviewGroup.GET("/:taskID/report/export", h.handleExportReport)
 	reviewGroup.POST("/:taskID/rerun", h.handleRerunReview)
 	reviewGroup.POST("/:taskID/resume", h.handleResumeReview)
+
+	projectGroup := root.Group("/v1/projects", reviewAuthMiddleware(h.authConfig))
+	projectGroup.GET("/:projectID", h.handleGetProjectContext)
 
 	return root
 }
@@ -647,6 +654,8 @@ func parseCreateReviewRequest(c *app.RequestContext) (domain.CreateReviewRequest
 		return domain.CreateReviewRequest{
 			ContractName:   request.ContractName,
 			ContractType:   domain.NormalizeContractType(request.ContractType),
+			ProjectID:      request.ProjectID,
+			ProjectName:    request.ProjectName,
 			Content:        request.Content,
 			IdempotencyKey: strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))),
 		}, nil
@@ -679,6 +688,8 @@ func parseCreateReviewRequest(c *app.RequestContext) (domain.CreateReviewRequest
 		return domain.CreateReviewRequest{
 			ContractName:   c.PostForm("contract_name"),
 			ContractType:   domain.NormalizeContractType(c.PostForm("contract_type")),
+			ProjectID:      c.PostForm("project_id"),
+			ProjectName:    c.PostForm("project_name"),
 			FileName:       header.Filename,
 			FileData:       data,
 			IdempotencyKey: strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))),
@@ -693,6 +704,8 @@ func (h *Handler) handleListReviews(ctx context.Context, c *app.RequestContext) 
 	query := listReviewsQuery{
 		Status:       strings.TrimSpace(c.Query("status")),
 		ContractType: strings.TrimSpace(c.Query("contract_type")),
+		ContractID:   strings.TrimSpace(c.Query("contract_id")),
+		ProjectID:    strings.TrimSpace(c.Query("project_id")),
 		Query:        strings.TrimSpace(c.Query("q")),
 	}
 
@@ -705,6 +718,8 @@ func (h *Handler) handleListReviews(ctx context.Context, c *app.RequestContext) 
 	items, err := h.reviewService.ListReviews(ctx, domain.ReviewListFilter{
 		Status:       domain.TaskStatus(query.Status),
 		ContractType: domain.NormalizeContractType(query.ContractType),
+		ContractID:   query.ContractID,
+		ProjectID:    query.ProjectID,
 		ScopeIDs:     principal.AllowedScopeIDs(),
 		Query:        query.Query,
 		Limit:        query.Limit,
@@ -741,6 +756,22 @@ func (h *Handler) handleGetReview(ctx context.Context, c *app.RequestContext) {
 		Message: "已返回当前审查结果。",
 		Data:    task,
 		Runtime: adkrunner.RuntimeFromTask(task),
+	})
+}
+
+func (h *Handler) handleGetProjectContext(ctx context.Context, c *app.RequestContext) {
+	principal := currentAccessPrincipal(ctx)
+	projectID := strings.TrimSpace(c.Param("projectID"))
+
+	projectContext, err := h.reviewService.GetProjectContext(ctx, projectID, principal.AllowedScopeIDs())
+	if err != nil {
+		h.writeDomainError(c, err)
+		return
+	}
+
+	writeJSON(c, consts.StatusOK, responseEnvelope{
+		Message: "已返回项目关联上下文。",
+		Data:    projectContext,
 	})
 }
 
@@ -933,6 +964,8 @@ func (h *Handler) writeDomainError(c *app.RequestContext, err error) {
 	switch {
 	case errors.Is(err, domain.ErrReviewTaskNotFound):
 		writeError(c, consts.StatusNotFound, "未找到对应的审查任务。")
+	case errors.Is(err, domain.ErrProjectContextNotFound):
+		writeError(c, consts.StatusNotFound, "未找到对应的项目关联上下文。")
 	case errors.Is(err, domain.ErrTaskAlreadyFinalized):
 		writeError(c, consts.StatusConflict, "当前任务已经结束，不能再次提交相同处理。")
 	case errors.Is(err, domain.ErrRerunBlocked):

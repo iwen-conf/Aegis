@@ -120,3 +120,57 @@ func TestHandleKnowledgeListImportAndDelete(t *testing.T) {
 		t.Fatalf("expected knowledge delete status 200, got %d", deleteResp.StatusCode())
 	}
 }
+
+func TestHandleProjectContextEndpoints(t *testing.T) {
+	handler, _ := newTestHandler(t, AuthConfig{})
+
+	firstResp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", `{
+		"contract_name":"总包合同",
+		"contract_type":"software_development_agreement",
+		"project_name":"滨江改造工程",
+		"content":"甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码、文档和部署说明。"
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
+	if firstResp.StatusCode() != stdhttp.StatusCreated {
+		t.Fatalf("expected first create status 201, got %d", firstResp.StatusCode())
+	}
+
+	var firstBody struct {
+		Data domain.ContractReviewTask `json:"data"`
+	}
+	if err := json.Unmarshal(firstResp.Body(), &firstBody); err != nil {
+		t.Fatalf("failed to decode first project create response: %v", err)
+	}
+	if strings.TrimSpace(firstBody.Data.ProjectID) == "" {
+		t.Fatal("expected project id in first create response")
+	}
+
+	secondResp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews", fmt.Sprintf(`{
+		"contract_name":"保密补充协议",
+		"contract_type":"nda",
+		"project_id":"%s",
+		"content":"甲方：某科技公司\n乙方：某软件公司\n\n双方应对项目资料承担保密义务。"
+	}`, firstBody.Data.ProjectID), ut.Header{Key: "Content-Type", Value: "application/json"})
+	if secondResp.StatusCode() != stdhttp.StatusCreated {
+		t.Fatalf("expected second create status 201, got %d", secondResp.StatusCode())
+	}
+
+	projectResp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/projects/"+firstBody.Data.ProjectID, "")
+	if projectResp.StatusCode() != stdhttp.StatusOK {
+		t.Fatalf("expected project context status 200, got %d", projectResp.StatusCode())
+	}
+
+	var projectBody struct {
+		Data domain.ProjectContext `json:"data"`
+	}
+	if err := json.Unmarshal(projectResp.Body(), &projectBody); err != nil {
+		t.Fatalf("failed to decode project context response: %v", err)
+	}
+	if len(projectBody.Data.Contracts) != 2 {
+		t.Fatalf("expected two linked contracts, got %d", len(projectBody.Data.Contracts))
+	}
+
+	listResp := performRequest(t, handler.Routes(), stdhttp.MethodGet, "/v1/reviews?project_id="+firstBody.Data.ProjectID, "")
+	if listResp.StatusCode() != stdhttp.StatusOK {
+		t.Fatalf("expected filtered review list status 200, got %d", listResp.StatusCode())
+	}
+}
