@@ -14,36 +14,35 @@ import { useAegisWorkspace } from '@/composables/useAegisWorkspace'
 const workspace = useAegisWorkspace()
 
 const reviewStatusOptions = [
-  { label: '审查中', value: 'pending' },
-  { label: '等待人工确认', value: 'awaiting_human_review' },
+  { label: '处理中', value: 'pending' },
+  { label: '待处理', value: 'awaiting_human_review' },
   { label: '已完成', value: 'completed' },
-  { label: '处理未完成', value: 'failed' },
+  { label: '未完成', value: 'failed' },
 ] as const
 </script>
 
 <template>
-  <div class="space-y-6 animate-fade-in">
-    <!-- Page header -->
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h2 class="text-xl font-bold tracking-[-0.03em] text-[var(--app-ink)]">合同列表</h2>
-        <p class="mt-1 text-sm text-[var(--app-muted)]">
-          集中查看所有合同的当前状态、重点程度和最近更新时间。
+  <div class="app-page">
+    <div class="app-page-header-row">
+      <div class="app-page-header">
+        <h2 class="app-page-title">合同列表</h2>
+        <p class="app-page-copy">
+          查看合同状态和最近更新。
         </p>
       </div>
 
       <router-link
         to="/submit"
-        class="inline-flex items-center gap-2 rounded-[var(--radius-md)] bg-gradient-to-r from-[var(--app-primary)] to-[#8b5cf6] px-4 py-2 text-sm font-medium text-white shadow-sm transition-all hover:shadow-lg hover:opacity-90"
+        class="app-action-secondary"
       >
         <AppIcon name="upload" class="h-4 w-4" />
-        提交新合同
+        提交合同
       </router-link>
     </div>
 
     <SectionPanel
-      title="全部合同"
-      description="支持按名称搜索和按状态筛选。"
+      title="合同"
+      description="按名称或状态筛选。"
     >
       <template #actions>
         <ElInput
@@ -81,7 +80,7 @@ const reviewStatusOptions = [
       <TaskTable
         :items="workspace.recentTasks.value"
         :loading="workspace.loading.recent || workspace.loading.workspace"
-        empty-description="合同提交后会出现在这里。"
+        empty-description="当前没有合同记录。"
         :on-open-task="workspace.openTaskDetail"
       />
     </SectionPanel>

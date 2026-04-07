@@ -36,6 +36,8 @@ const emit = defineEmits<{
 const mode = ref<'text' | 'file'>('text')
 const contractName = ref('')
 const contractType = ref<ContractType>('software_development_agreement')
+const projectID = ref('')
+const projectName = ref('')
 const content = ref('')
 const selectedFile = ref<File | null>(null)
 const MAX_REVIEW_UPLOAD_FILE_BYTES = 15 * 1024 * 1024
@@ -50,12 +52,12 @@ function handleSubmit() {
   const currentFile = selectedFile.value
 
   if (!contractName.value.trim()) {
-    notifyWarning('请先填写合同名称。')
+    notifyWarning('先填写合同名称。')
     return
   }
 
   if (mode.value === 'text' && !content.value.trim()) {
-    notifyWarning('请补充合同正文后再提交。')
+    notifyWarning('先填写合同正文。')
     return
   }
 
@@ -64,17 +66,19 @@ function handleSubmit() {
       mode: 'text',
       contract_name: contractName.value.trim(),
       contract_type: contractType.value,
+      project_id: projectID.value.trim() || undefined,
+      project_name: projectName.value.trim() || undefined,
       content: content.value.trim(),
     })
     return
   }
 
   if (!currentFile) {
-    notifyWarning('请选择要提交的合同文件。')
+    notifyWarning('先选择合同文件。')
     return
   }
   if (currentFile.size > MAX_REVIEW_UPLOAD_FILE_BYTES) {
-    notifyWarning(`单个合同文件不能超过 ${MAX_REVIEW_UPLOAD_FILE_LABEL}，请压缩或拆分后再提交。`)
+    notifyWarning(`文件不能超过 ${MAX_REVIEW_UPLOAD_FILE_LABEL}。`)
     return
   }
 
@@ -82,6 +86,8 @@ function handleSubmit() {
     mode: 'file',
     contract_name: contractName.value.trim(),
     contract_type: contractType.value,
+    project_id: projectID.value.trim() || undefined,
+    project_name: projectName.value.trim() || undefined,
     file: currentFile as File,
   })
 }
@@ -90,6 +96,8 @@ function reset() {
   mode.value = 'text'
   contractName.value = ''
   contractType.value = 'software_development_agreement'
+  projectID.value = ''
+  projectName.value = ''
   content.value = ''
   selectedFile.value = null
 }
@@ -102,7 +110,7 @@ function handleFileSelection(file: { raw?: File }) {
   }
   if (nextFile.size > MAX_REVIEW_UPLOAD_FILE_BYTES) {
     selectedFile.value = null
-    notifyWarning(`单个合同文件不能超过 ${MAX_REVIEW_UPLOAD_FILE_LABEL}，请重新选择。`)
+    notifyWarning(`文件不能超过 ${MAX_REVIEW_UPLOAD_FILE_LABEL}。`)
     return
   }
 
@@ -113,7 +121,7 @@ defineExpose({ reset })
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="app-form-shell">
     <div class="flex items-center gap-3">
       <ElRadioGroup v-model="mode" size="default">
         <ElRadioButton value="text">
@@ -126,12 +134,12 @@ defineExpose({ reset })
     </div>
 
     <ElForm label-position="top">
-      <div class="grid gap-4 md:grid-cols-2">
+      <div class="app-form-grid-two">
         <ElFormItem label="合同名称" data-testid="composer-contract-name-field">
           <ElInput
             v-model="contractName"
             data-testid="composer-contract-name"
-            placeholder="例如：示例开发合同"
+            placeholder="填写合同名称"
             :maxlength="80"
             show-word-limit
           />
@@ -141,7 +149,7 @@ defineExpose({ reset })
           <ElSelect
             v-model="contractType"
             data-testid="composer-contract-type"
-            placeholder="请选择合同类型"
+            placeholder="选择合同类型"
             class="w-full"
           >
             <ElOption
@@ -153,9 +161,27 @@ defineExpose({ reset })
           </ElSelect>
         </ElFormItem>
       </div>
+
+      <div class="app-form-grid-two">
+        <ElFormItem label="项目名称">
+          <ElInput
+            v-model="projectName"
+            placeholder="可选，用于新建项目上下文"
+            :maxlength="80"
+            show-word-limit
+          />
+        </ElFormItem>
+
+        <ElFormItem label="项目编号">
+          <ElInput
+            v-model="projectID"
+            placeholder="可选，用于关联已有项目"
+          />
+        </ElFormItem>
+      </div>
     </ElForm>
 
-    <div class="space-y-3">
+    <div class="app-form-shell">
       <template v-if="mode === 'text'">
         <div data-testid="composer-contract-content-field">
           <ElInput
@@ -164,7 +190,7 @@ defineExpose({ reset })
             type="textarea"
             :rows="6"
             resize="vertical"
-            placeholder="粘贴需要审查的合同内容，系统会自动整理重点并给出下一步建议。"
+            placeholder="粘贴合同正文"
           />
         </div>
       </template>
@@ -187,7 +213,7 @@ defineExpose({ reset })
             拖拽文件到这里，或点击选择文件
           </div>
           <ElText size="small" class="mt-2 block !text-[var(--app-muted)]">
-            支持 `.txt`、`.docx`、`.pdf`，单个文件最大 {{ MAX_REVIEW_UPLOAD_FILE_LABEL }}，建议上传可复制文字的版本。
+            支持 `.txt`、`.docx`、`.pdf`，最大 {{ MAX_REVIEW_UPLOAD_FILE_LABEL }}。
           </ElText>
         </ElUpload>
 
@@ -208,12 +234,12 @@ defineExpose({ reset })
       </template>
     </div>
 
-    <div class="flex items-center justify-between gap-4 rounded-[var(--radius-lg)] border border-[var(--app-line)] bg-[var(--app-surface)] px-4 py-3">
+    <div class="app-form-card flex items-center justify-between gap-4">
       <p class="text-sm text-[var(--app-muted)]">
-        提交后生成摘要、风险和建议动作。
+        新项目可只填写项目名称；同一工程下的后续合同可直接填写项目编号继续关联。
       </p>
       <ElButton type="primary" data-testid="composer-submit" :loading="props.loading" @click="handleSubmit">
-        提交审查
+        提交
       </ElButton>
     </div>
   </div>

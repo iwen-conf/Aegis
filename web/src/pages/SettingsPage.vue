@@ -25,11 +25,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-6 animate-fade-in">
-    <div>
-      <h2 class="text-xl font-bold tracking-[-0.03em] text-[var(--app-ink)]">系统设置</h2>
-      <p class="mt-1 text-sm text-[var(--app-muted)]">
-        管理连接信息、模型接入方式、知识库检索方案和专家审查口径。
+  <div class="app-page">
+    <div class="app-page-header">
+      <h2 class="app-page-title">系统设置</h2>
+      <p class="app-page-copy">
+        管理连接、模型、检索和审查口径。
       </p>
     </div>
 
@@ -41,8 +41,8 @@ onMounted(() => {
           </template>
 
           <SectionPanel
-            title="连接与权限"
-            description="保存后会更新当前工作台的连接地址、访问口令和业务范围。"
+            title="连接"
+            description="保存当前连接信息。"
           >
             <template #actions>
               <ElButton size="small" data-testid="refresh-workspace" @click="workspace.refreshWorkspace">
@@ -50,18 +50,18 @@ onMounted(() => {
                 重新加载
               </ElButton>
               <ElButton type="primary" size="small" data-testid="save-connection" @click="workspace.saveConnection">
-                保存连接
+                保存
               </ElButton>
             </template>
 
-            <div class="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
-              <div class="grid gap-4 md:grid-cols-2">
+            <div class="app-form-grid xl:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]">
+              <div class="app-form-grid-two md:grid-cols-2">
                 <label class="space-y-1.5 md:col-span-2" data-testid="connection-base-url-field">
                   <span class="field-label">服务地址</span>
                   <ElInput
                     v-model="workspace.baseUrl.value"
                     data-testid="connection-base-url"
-                    placeholder="留空时默认通过本地代理连接"
+                    placeholder="留空使用本地代理"
                     size="small"
                   />
                 </label>
@@ -73,7 +73,7 @@ onMounted(() => {
                     data-testid="connection-access-token"
                     type="password"
                     show-password
-                    placeholder="需要访问受保护接口时填写"
+                    placeholder="受保护接口时填写"
                     size="small"
                   />
                 </label>
@@ -83,19 +83,19 @@ onMounted(() => {
                   <ElInput
                     v-model="workspace.scopeId.value"
                     data-testid="connection-scope-id"
-                    placeholder="多业务范围账号时填写，例如 legal-north"
+                    placeholder="如 legal-north"
                     size="small"
                   />
                 </label>
               </div>
 
-              <div class="glass-card glass-card-interactive p-5">
+              <div class="app-form-card">
                 <p class="delivery-meta-label">连接说明</p>
                 <p class="delivery-meta-value mt-2 text-base text-[var(--app-ink)]">
-                  当前设置会直接影响页面能否访问受保护接口和后台视图。
+                  当前设置会影响页面访问权限。
                 </p>
                 <p class="mt-3 text-sm leading-7 text-[var(--app-muted)]">
-                  如果服务开启了访问保护，请填写访问口令；多业务范围账号还需要填写本次操作的业务范围标识。
+                  受保护接口需要访问口令；多业务范围账号还需要填写业务范围标识。
                 </p>
               </div>
             </div>
@@ -108,8 +108,8 @@ onMounted(() => {
           </template>
 
           <SectionPanel
-            title="模型设置"
-            description="这里的设置会保存到服务端，并在下一次审查时立即生效。"
+            title="模型"
+            description="保存后对新审查生效。"
           >
             <template #actions>
               <ElButton
@@ -118,7 +118,7 @@ onMounted(() => {
                 :disabled="!workspace.llmSettingsDirty.value"
                 @click="workspace.restoreLLMSettings"
               >
-                恢复当前设置
+                恢复
               </ElButton>
               <ElButton
                 size="small"
@@ -126,7 +126,7 @@ onMounted(() => {
                 :disabled="!workspace.canClearSavedLLMAPIKey.value"
                 @click="workspace.clearSavedLLMAPIKey"
               >
-                清除已保存密钥
+                清除密钥
               </ElButton>
               <ElButton
                 size="small"
@@ -136,7 +136,7 @@ onMounted(() => {
                 :disabled="!workspace.canDisableExternalLLM.value"
                 @click="workspace.disableExternalLLM"
               >
-                停用外部模型
+                停用外部
               </ElButton>
               <ElButton
                 size="small"
@@ -146,7 +146,7 @@ onMounted(() => {
                 @click="workspace.fetchLLMModels()"
               >
                 <AppIcon name="refresh" class="mr-1 h-3 w-3" />
-                读取模型
+                读取
               </ElButton>
               <ElButton
                 type="primary"
@@ -156,22 +156,22 @@ onMounted(() => {
                 :disabled="!workspace.canSaveLLMSettings.value"
                 @click="workspace.saveLLMConfiguration"
               >
-                保存模型设置
+                保存
               </ElButton>
             </template>
 
-            <div class="space-y-5">
+            <div class="app-form-shell">
               <ElAlert
                 v-if="!workspace.hasAdminToken.value"
                 type="info"
-                title="填写访问口令后，可以读取并保存服务端模型设置。"
+                title="填写访问口令后可保存模型设置。"
                 :closable="false"
                 show-icon
               />
 
               <div class="rounded-[var(--radius-sm)] bg-[var(--app-primary-soft)] px-4 py-3">
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                  <p class="text-xs font-semibold text-[var(--app-ink)]">当前生效配置</p>
+                  <p class="app-note-copy">当前配置</p>
                   <span class="text-[11px] font-medium text-[var(--app-primary-strong)]">
                     {{ workspace.currentLLMProviderLabel.value }}
                   </span>
@@ -188,7 +188,7 @@ onMounted(() => {
                 {{ workspace.llmSettingsError.value }}
               </div>
 
-              <div class="grid gap-4 lg:grid-cols-2">
+              <div class="app-form-grid-two lg:grid-cols-2">
                 <label class="space-y-1.5" data-testid="llm-provider-field">
                   <span class="field-label">模型接入方式</span>
                   <ElSelect
@@ -209,7 +209,7 @@ onMounted(() => {
                     v-model="workspace.llmSettings.baseUrl"
                     data-testid="llm-base-url"
                     :disabled="!workspace.usesExternalLLM.value"
-                    placeholder="例如 https://api.openai.com/v1"
+                    placeholder="如 https://api.openai.com/v1"
                     size="small"
                   />
                 </label>
@@ -230,7 +230,7 @@ onMounted(() => {
                     :disabled="!workspace.usesExternalLLM.value"
                     type="password"
                     show-password
-                    placeholder="留空保存会继续沿用当前密钥"
+                    placeholder="留空沿用当前密钥"
                     size="small"
                   />
                 </label>
@@ -247,7 +247,7 @@ onMounted(() => {
                     default-first-option
                     clearable
                     :disabled="!workspace.usesExternalLLM.value"
-                    placeholder="可先读取模型，也可直接填写"
+                    placeholder="可读取或直接填写"
                   >
                     <ElOption
                       v-for="item in workspace.llmModelOptions.value"
@@ -271,10 +271,10 @@ onMounted(() => {
             <span data-testid="settings-tab-retriever">检索设置</span>
           </template>
 
-          <div class="space-y-6">
+          <div class="app-form-shell">
             <SectionPanel
-              title="检索设置"
-              description="调整知识库召回后端、重排策略和向量检索参数。保存后，新发起的审查任务会立即使用新配置。"
+              title="检索"
+              description="调整检索后端和向量参数。"
             >
               <template #actions>
                 <ElButton
@@ -283,7 +283,7 @@ onMounted(() => {
                   :disabled="!workspace.canProbeRetrieverSettings.value"
                   @click="workspace.applySuggestedRetrieverDefaults"
                 >
-                  自动填充建议
+                  自动填充
                 </ElButton>
                 <ElButton
                   size="small"
@@ -291,14 +291,14 @@ onMounted(() => {
                   :disabled="!workspace.canTestRetrieverSettings.value"
                   @click="workspace.testRetrieverConfiguration"
                 >
-                  测试连接
+                  检测
                 </ElButton>
                 <ElButton
                   size="small"
                   :disabled="!workspace.retrieverSettingsDirty.value"
                   @click="workspace.restoreRetrieverSettings"
                 >
-                  恢复当前设置
+                  恢复
                 </ElButton>
                 <ElButton
                   type="primary"
@@ -307,15 +307,15 @@ onMounted(() => {
                   :disabled="!workspace.canSaveRetrieverSettings.value"
                   @click="workspace.saveRetrieverConfiguration"
                 >
-                  保存检索设置
+                  保存
                 </ElButton>
               </template>
 
-              <div class="space-y-5">
+              <div class="app-form-shell">
                 <ElAlert
                   v-if="!workspace.hasAdminToken.value"
                   type="info"
-                  title="填写访问口令后，可以保存服务端检索设置。"
+                  title="填写访问口令后可保存检索设置。"
                   :closable="false"
                   show-icon
                 />
@@ -327,7 +327,7 @@ onMounted(() => {
                   {{ workspace.retrieverSettingsError.value }}
                 </div>
 
-                <div class="grid gap-4 lg:grid-cols-2">
+              <div class="app-form-grid-two lg:grid-cols-2">
                   <label class="space-y-1.5">
                     <span class="field-label">检索后端</span>
                     <ElSelect v-model="workspace.retrieverSettings.provider" class="w-full" size="small">
@@ -379,13 +379,13 @@ onMounted(() => {
                 <ElAlert
                   v-if="!workspace.usesVectorStoreRetriever.value"
                   type="info"
-                  title="如需配置 Embedding 模型，请先将“检索后端”切换为“向量检索”。切换后会显示向量生成方式、Embedding 服务地址和模型设置。"
+                  title="先切换到“向量检索”后再配置 Embedding。"
                   :closable="false"
                   show-icon
                 />
 
                 <template v-if="workspace.usesVectorStoreRetriever.value">
-                  <div class="grid gap-4 lg:grid-cols-2">
+                  <div class="app-form-grid-two lg:grid-cols-2">
                     <label class="space-y-1.5">
                       <span class="field-label">向量生成方式</span>
                       <ElSelect v-model="workspace.retrieverSettings.vectorEmbeddingProvider" class="w-full" size="small">
@@ -406,18 +406,18 @@ onMounted(() => {
                   <ElAlert
                     v-if="!workspace.usesOpenAIEmbeddings.value"
                     type="info"
-                    title="如需使用外部 Embedding 模型，请将“向量生成方式”切换为“OpenAI 兼容 Embeddings”。"
+                    title="先切换到“OpenAI 兼容 Embeddings”。"
                     :closable="false"
                     show-icon
                   />
 
                   <template v-if="workspace.usesOpenAIEmbeddings.value">
-                    <div class="grid gap-4 lg:grid-cols-2">
+                    <div class="app-form-grid-two lg:grid-cols-2">
                       <label class="space-y-1.5">
                         <span class="field-label">Embedding 服务地址</span>
                         <ElInput
                           v-model="workspace.retrieverSettings.vectorEmbeddingBaseUrl"
-                          placeholder="例如 https://api.openai.com/v1"
+                          placeholder="如 https://api.openai.com/v1"
                           size="small"
                         />
                       </label>
@@ -436,7 +436,7 @@ onMounted(() => {
                           v-model="workspace.retrieverSettings.vectorEmbeddingApiKey"
                           type="password"
                           show-password
-                          placeholder="留空保存会继续沿用当前密钥"
+                          placeholder="留空沿用当前密钥"
                           size="small"
                         />
                       </label>
@@ -453,7 +453,7 @@ onMounted(() => {
                           allow-create
                           default-first-option
                           clearable
-                          placeholder="可先读取模型，也可直接填写"
+                          placeholder="可读取或直接填写"
                         >
                           <ElOption
                             v-for="item in workspace.retrieverEmbeddingModels.value"
@@ -491,7 +491,7 @@ onMounted(() => {
                         :loading="workspace.loading.retrieverModels"
                         @click="workspace.fetchRetrieverEmbeddingModels()"
                       >
-                        读取 Embedding 模型
+                        读取模型
                       </ElButton>
                     </div>
                   </template>
@@ -502,7 +502,7 @@ onMounted(() => {
                         <span class="field-label">Qdrant 地址</span>
                         <ElInput
                           v-model="workspace.retrieverSettings.vectorQdrantBaseUrl"
-                          placeholder="例如 http://qdrant:6333"
+                          placeholder="如 http://qdrant:6333"
                           size="small"
                         />
                       </label>
@@ -521,7 +521,7 @@ onMounted(() => {
                           v-model="workspace.retrieverSettings.vectorQdrantApiKey"
                           type="password"
                           show-password
-                          placeholder="留空保存会继续沿用当前密钥"
+                          placeholder="留空沿用当前密钥"
                           size="small"
                         />
                       </label>
@@ -538,7 +538,7 @@ onMounted(() => {
                           allow-create
                           default-first-option
                           clearable
-                          placeholder="可先读取集合，也可直接填写"
+                          placeholder="可读取或直接填写"
                         >
                           <ElOption
                             v-for="item in workspace.retrieverCollections.value"
@@ -566,7 +566,7 @@ onMounted(() => {
                         :loading="workspace.loading.retrieverCollections"
                         @click="workspace.fetchRetrieverCollections()"
                       >
-                        读取 Collections
+                        读取集合
                       </ElButton>
                     </div>
                   </template>
@@ -580,12 +580,12 @@ onMounted(() => {
 
             <SectionPanel
               v-if="workspace.retrieverProbe.value"
-              title="环境探测建议"
-              description="系统会根据当前环境给出推荐的检索方案。"
+              title="探测"
+              description="查看推荐的检索方案。"
             >
               <div class="space-y-4">
                 <div class="rounded-[var(--radius-sm)] bg-[var(--app-primary-soft)] px-4 py-3">
-                  <p class="text-sm font-medium text-[var(--app-ink)]">
+                  <p class="app-block-title">
                     推荐后端：{{ workspace.retrieverProbe.value.recommended_settings.provider }} /
                     {{ workspace.retrieverProbe.value.recommended_settings.vector_index_backend }}
                   </p>
@@ -598,7 +598,7 @@ onMounted(() => {
                     class="rounded-[var(--radius-sm)] border border-[var(--app-line)] bg-[var(--app-panel)] px-4 py-3"
                   >
                     <div class="flex items-center justify-between gap-3">
-                      <span class="text-sm font-medium text-[var(--app-ink)]">{{ check.name }}</span>
+                      <span class="app-block-title">{{ check.name }}</span>
                       <span
                         class="text-[11px] font-semibold uppercase tracking-[0.08em]"
                         :class="
@@ -623,12 +623,12 @@ onMounted(() => {
 
             <SectionPanel
               v-if="workspace.retrieverDiagnostics.value"
-              title="最近一次检索诊断"
-              description="查看最近一次检索连通性检查结果。"
+              title="诊断"
+              description="查看最近一次检查结果。"
             >
               <div class="space-y-4">
                 <div class="flex items-center justify-between gap-3 rounded-[var(--radius-sm)] bg-[var(--app-primary-soft)] px-4 py-3">
-                  <p class="text-sm font-medium text-[var(--app-ink)]">整体状态</p>
+                  <p class="app-block-title">整体状态</p>
                   <span
                     class="text-sm font-semibold"
                     :class="
@@ -648,7 +648,7 @@ onMounted(() => {
                     class="rounded-[var(--radius-sm)] border border-[var(--app-line)] bg-[var(--app-panel)] px-4 py-3"
                   >
                     <div class="flex items-center justify-between gap-3">
-                      <span class="text-sm font-medium text-[var(--app-ink)]">{{ check.name }}</span>
+                      <span class="app-block-title">{{ check.name }}</span>
                       <span
                         class="text-[11px] font-semibold uppercase tracking-[0.08em]"
                         :class="check.status === 'ok' ? 'text-[var(--app-success)]' : 'text-[var(--app-danger)]'"
@@ -673,16 +673,16 @@ onMounted(() => {
           </template>
 
           <SectionPanel
-            title="专家提示词设置"
-            description="这里可以直接调整法务、财务和商务专家的审查口径，无需重新发布后端服务。"
+            title="提示词"
+            description="直接调整专家审查口径。"
           >
             <template #actions>
               <ElButton
                 size="small"
                 :disabled="!workspace.promptSettingsDirty.value"
                 @click="workspace.restorePromptSettings"
-              >
-                恢复当前设置
+                >
+                恢复
               </ElButton>
               <ElButton
                 type="primary"
@@ -690,8 +690,8 @@ onMounted(() => {
                 :loading="workspace.loading.savePrompts"
                 :disabled="!workspace.canSavePromptSettings.value"
                 @click="workspace.savePromptConfiguration"
-              >
-                保存提示词设置
+                >
+                保存
               </ElButton>
             </template>
 
@@ -699,7 +699,7 @@ onMounted(() => {
               <ElAlert
                 v-if="!workspace.hasAdminToken.value"
                 type="info"
-                title="填写访问口令后，可以保存服务端专家提示词设置。"
+                title="填写访问口令后可保存提示词。"
                 :closable="false"
                 show-icon
               />
@@ -718,7 +718,7 @@ onMounted(() => {
               >
                 <div class="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h4 class="text-sm font-semibold text-[var(--app-ink)]">{{ profile.label }}</h4>
+                    <h4 class="app-block-title">{{ profile.label }}</h4>
                     <p class="text-xs text-[var(--app-muted)]">
                       当前角色：{{ profile.agent }}
                     </p>
@@ -738,7 +738,7 @@ onMounted(() => {
                     type="textarea"
                     :rows="4"
                     resize="vertical"
-                    placeholder="描述该专家的职责、边界和输出要求。"
+                    placeholder="写明职责和输出要求"
                   />
                 </label>
 
@@ -749,7 +749,7 @@ onMounted(() => {
                     type="textarea"
                     :rows="4"
                     resize="vertical"
-                    placeholder="写明这一角色应重点检查的条款、风险和处理原则。"
+                    placeholder="写明重点检查项"
                   />
                 </label>
 
@@ -760,7 +760,7 @@ onMounted(() => {
                     type="textarea"
                     :rows="3"
                     resize="vertical"
-                    placeholder="说明何时读取内部依据，何时读取外部参考。"
+                    placeholder="写明何时读取依据"
                   />
                 </label>
 

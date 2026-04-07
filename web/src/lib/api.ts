@@ -16,6 +16,7 @@ import type {
   LLMModelListData,
   LLMSettingsInput,
   LLMSettingsView,
+  ProjectContext,
   PromptSettings,
   PromptSettingsInput,
   ReportFormat,
@@ -42,6 +43,8 @@ export interface ReviewListQuery {
   limit?: number
   q?: string
   status?: TaskStatus
+  contract_id?: string
+  project_id?: string
 }
 
 export interface KnowledgeListQuery {
@@ -138,10 +141,19 @@ export function listReviews(config: WorkspaceConfig, query: ReviewListQuery = {}
     url: '/v1/reviews',
     method: 'GET',
     params: buildParams({
+      contract_id: query.contract_id,
       limit: query.limit,
+      project_id: query.project_id,
       q: query.q,
       status: query.status,
     }),
+  })
+}
+
+export function getProjectContext(config: WorkspaceConfig, projectID: string) {
+  return requestJSON<ApiResponse<ProjectContext>>(config, {
+    url: `/v1/projects/${projectID}`,
+    method: 'GET',
   })
 }
 
@@ -314,6 +326,8 @@ export function createReviewFromText(config: WorkspaceConfig, submission: Create
     data: {
       contract_name: submission.contract_name,
       contract_type: submission.contract_type,
+      project_id: submission.project_id,
+      project_name: submission.project_name,
       content: submission.content,
     },
   })
@@ -323,6 +337,12 @@ export function createReviewFromFile(config: WorkspaceConfig, submission: Create
   const formData = new FormData()
   formData.set('contract_name', submission.contract_name)
   formData.set('contract_type', submission.contract_type)
+  if (submission.project_id?.trim()) {
+    formData.set('project_id', submission.project_id.trim())
+  }
+  if (submission.project_name?.trim()) {
+    formData.set('project_name', submission.project_name.trim())
+  }
   formData.set('file', submission.file)
 
   return requestJSON<TaskApiResponse<ContractReviewTask>>(config, {

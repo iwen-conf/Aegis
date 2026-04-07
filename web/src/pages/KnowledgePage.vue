@@ -29,8 +29,8 @@ import type {
 const workspace = useAegisWorkspace()
 
 const knowledgeCategoryOptions = [
-  { label: '条款参考', value: 'clause' },
-  { label: '案例参考', value: 'precedent' },
+  { label: '条款', value: 'clause' },
+  { label: '案例', value: 'precedent' },
 ] as const
 
 const knowledgeAgentOptions: Array<{ label: string; value: SpecialistAgent }> = [
@@ -55,10 +55,10 @@ const importPayload = ref('')
 const activeEditingID = ref('')
 
 const editorHeading = computed(() =>
-  activeEditingID.value ? '编辑知识条目' : '新增知识条目',
+  activeEditingID.value ? '编辑条目' : '新增条目',
 )
 const saveButtonLabel = computed(() =>
-  activeEditingID.value ? '更新知识条目' : '保存知识条目',
+  activeEditingID.value ? '保存' : '保存',
 )
 
 const importExample = `{
@@ -123,27 +123,27 @@ function populateKnowledgeEditor(item: KnowledgeSnippet) {
 
 async function handleSaveKnowledge() {
   if (!workspace.hasAdminToken.value) {
-    notifyWarning('请先填写访问口令，再维护知识条目。')
+    notifyWarning('先填写访问口令。')
     return
   }
 
   if (!knowledgeEditor.id.trim()) {
-    notifyWarning('请先填写知识编号。')
+    notifyWarning('先填写知识编号。')
     return
   }
 
   if (!knowledgeEditor.title.trim()) {
-    notifyWarning('请先填写知识标题。')
+    notifyWarning('先填写知识标题。')
     return
   }
 
   if (!knowledgeEditor.source.trim()) {
-    notifyWarning('请先填写知识来源。')
+    notifyWarning('先填写知识来源。')
     return
   }
 
   if (!knowledgeEditor.summary.trim() && !knowledgeEditor.content.trim()) {
-    notifyWarning('请至少填写摘要或详细内容。')
+    notifyWarning('至少填写摘要或内容。')
     return
   }
 
@@ -173,7 +173,7 @@ async function handleDeleteKnowledge(item: KnowledgeSnippet) {
   try {
     await ElMessageBox.confirm(
       `删除后，“${trimText(item.title, '这条知识内容')}”将不再参与后续审查。是否继续？`,
-      '删除知识条目',
+      '删除条目',
       {
         confirmButtonText: '删除',
         cancelButtonText: '取消',
@@ -193,12 +193,12 @@ async function handleDeleteKnowledge(item: KnowledgeSnippet) {
 
 async function handleImportKnowledge() {
   if (!workspace.hasAdminToken.value) {
-    notifyWarning('请先填写访问口令，再导入知识库。')
+    notifyWarning('先填写访问口令。')
     return
   }
 
   if (!importPayload.value.trim()) {
-    notifyWarning('请先粘贴知识库 JSON 内容。')
+    notifyWarning('先粘贴知识库 JSON。')
     return
   }
 
@@ -206,13 +206,13 @@ async function handleImportKnowledge() {
   try {
     parsed = JSON.parse(importPayload.value)
   } catch {
-    notifyWarning('当前 JSON 内容无法识别，请检查格式后重试。')
+    notifyWarning('JSON 格式无法识别。')
     return
   }
 
   const catalog = normalizeCatalog(parsed)
   if (!catalog) {
-    notifyWarning('请提供包含 clauses 或 precedents 的知识库 JSON。')
+    notifyWarning('请提供包含 clauses 或 precedents 的 JSON。')
     return
   }
 
@@ -222,11 +222,11 @@ async function handleImportKnowledge() {
 </script>
 
 <template>
-  <div class="space-y-6 animate-fade-in">
-    <div>
-      <h2 class="text-xl font-bold tracking-[-0.03em] text-[var(--app-ink)]">知识库</h2>
-      <p class="mt-1 text-sm text-[var(--app-muted)]">
-        查看、维护常用条款和案例参考，支持单条维护与整库导入。
+  <div class="app-page">
+    <div class="app-page-header">
+      <h2 class="app-page-title">知识库</h2>
+      <p class="app-page-copy">
+        查看和维护条款、案例依据。
       </p>
     </div>
 
@@ -235,33 +235,33 @@ async function handleImportKnowledge() {
       class="grid gap-4 sm:grid-cols-3 stagger-children"
     >
       <div class="glass-card glass-card-interactive p-5">
-        <p class="delivery-meta-label">当前分类</p>
+        <p class="delivery-meta-label">分类</p>
         <p class="delivery-meta-value mt-2 text-lg">
           {{ formatKnowledgeCategoryLabel(workspace.knowledgeFilters.category) }}
         </p>
       </div>
       <div class="glass-card glass-card-interactive p-5">
-        <p class="delivery-meta-label">条款参考</p>
-        <p class="delivery-meta-value mt-2 text-lg font-bold text-[var(--app-primary)]">
+        <p class="delivery-meta-label">条款</p>
+        <p class="delivery-meta-value mt-2 text-lg font-bold">
           {{ workspace.knowledgeSummary.value?.clause_count ?? 0 }}
         </p>
       </div>
       <div class="glass-card glass-card-interactive p-5">
-        <p class="delivery-meta-label">案例参考</p>
-        <p class="delivery-meta-value mt-2 text-lg font-bold text-[var(--app-warning)]">
+        <p class="delivery-meta-label">案例</p>
+        <p class="delivery-meta-value mt-2 text-lg font-bold">
           {{ workspace.knowledgeSummary.value?.precedent_count ?? 0 }}
         </p>
       </div>
     </div>
 
     <SectionPanel
-      title="维护知识库"
-      description="维护单条知识依据，或通过 JSON 一次导入整批内容。"
+      title="维护"
+      description="支持单条维护和整库导入。"
     >
-      <div class="space-y-5">
+      <div class="app-form-shell">
         <ElAlert
           type="info"
-          title="如需调整向量召回、Embedding 服务地址或 Embedding 模型，请前往“系统设置 > 检索设置”。切换为“向量检索”并选择“OpenAI 兼容 Embeddings”后，可直接读取模型列表。"
+          title="Embedding 设置请前往“系统设置 > 检索设置”。"
           :closable="false"
           show-icon
         />
@@ -269,7 +269,7 @@ async function handleImportKnowledge() {
         <ElAlert
           v-if="!workspace.hasAdminToken.value"
           type="info"
-          title="填写访问口令后，可以新增、导入和删除知识条目。"
+          title="填写访问口令后可维护条目。"
           :closable="false"
           show-icon
         />
@@ -281,13 +281,13 @@ async function handleImportKnowledge() {
           {{ workspace.adminError.value }}
         </div>
 
-        <div v-if="workspace.hasAdminToken.value" class="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
-          <div class="space-y-4 rounded-[var(--radius-lg)] border border-[var(--app-line)] bg-[var(--app-panel)] px-4 py-4">
-            <div class="flex items-center justify-between gap-3">
+        <div v-if="workspace.hasAdminToken.value" class="app-form-grid xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
+          <div class="app-form-card app-form-shell">
+            <div class="app-form-head">
               <div>
-                <h3 class="text-sm font-semibold text-[var(--app-ink)]">{{ editorHeading }}</h3>
-                <p class="mt-1 text-xs text-[var(--app-muted)]">
-                  使用稳定编号可覆盖已有条目，便于后续维护。
+                <h3 class="app-block-title">{{ editorHeading }}</h3>
+                <p class="mt-1 app-note-copy">
+                  使用稳定编号便于后续维护。
                 </p>
               </div>
               <ElButton size="small" :disabled="workspace.loading.saveKnowledge" @click="resetKnowledgeEditor()">
@@ -295,7 +295,7 @@ async function handleImportKnowledge() {
               </ElButton>
             </div>
 
-            <div class="grid gap-4 lg:grid-cols-2">
+            <div class="app-form-grid-two lg:grid-cols-2">
               <label class="space-y-1.5" data-testid="knowledge-form-category">
                 <span class="field-label">知识分类</span>
                 <ElSelect
@@ -332,7 +332,7 @@ async function handleImportKnowledge() {
                 <span class="field-label">知识编号</span>
                 <ElInput
                   v-model="knowledgeEditor.id"
-                  placeholder="例如 payment_node_v1"
+                  placeholder="如 payment_node_v1"
                   size="small"
                 />
               </label>
@@ -341,7 +341,7 @@ async function handleImportKnowledge() {
                 <span class="field-label">知识来源</span>
                 <ElInput
                   v-model="knowledgeEditor.source"
-                  placeholder="例如 法务手册 / 历史案例 / 行业规范"
+                  placeholder="如 法务手册"
                   size="small"
                 />
               </label>
@@ -351,7 +351,7 @@ async function handleImportKnowledge() {
               <span class="field-label">知识标题</span>
               <ElInput
                 v-model="knowledgeEditor.title"
-                placeholder="例如 付款节点参考"
+                placeholder="如 付款节点参考"
                 size="small"
               />
             </label>
@@ -363,7 +363,7 @@ async function handleImportKnowledge() {
                 type="textarea"
                 :rows="3"
                 resize="vertical"
-                placeholder="用一两句话概括这条知识适合在什么情形下使用。"
+                placeholder="概括适用场景"
               />
             </label>
 
@@ -374,7 +374,7 @@ async function handleImportKnowledge() {
                 type="textarea"
                 :rows="5"
                 resize="vertical"
-                placeholder="写入完整条款建议、案例结论或使用说明。"
+                placeholder="写入条款或案例内容"
               />
             </label>
 
@@ -382,12 +382,12 @@ async function handleImportKnowledge() {
               <span class="field-label">标签</span>
               <ElInput
                 v-model="knowledgeEditor.tags"
-                placeholder="多个标签请用逗号分隔，例如 payment, delivery"
+                placeholder="用逗号分隔标签"
                 size="small"
               />
             </label>
 
-            <div class="flex justify-end">
+            <div class="app-form-actions">
               <ElButton
                 type="primary"
                 size="small"
@@ -400,11 +400,11 @@ async function handleImportKnowledge() {
             </div>
           </div>
 
-          <div class="space-y-4 rounded-[var(--radius-lg)] border border-[var(--app-line)] bg-[var(--app-panel)] px-4 py-4">
+          <div class="app-form-card app-form-shell">
             <div>
-              <h3 class="text-sm font-semibold text-[var(--app-ink)]">批量导入 JSON</h3>
-              <p class="mt-1 text-xs text-[var(--app-muted)]">
-                适合一次更新整批条款或案例。导入后，现有知识库会按导入内容整体替换。
+              <h3 class="app-block-title">批量导入 JSON</h3>
+              <p class="mt-1 app-note-copy">
+                导入后会整体替换当前内容。
               </p>
             </div>
 
@@ -418,14 +418,14 @@ async function handleImportKnowledge() {
               />
             </div>
 
-            <div class="flex justify-end">
+            <div class="app-form-actions">
               <ElButton
                 size="small"
                 data-testid="knowledge-import"
                 :loading="workspace.loading.importKnowledge"
                 @click="handleImportKnowledge"
               >
-                导入知识库 JSON
+                导入
               </ElButton>
             </div>
           </div>
@@ -434,8 +434,8 @@ async function handleImportKnowledge() {
     </SectionPanel>
 
     <SectionPanel
-      title="知识条目"
-      description="查看当前分类下的知识依据，并可直接编辑或删除。"
+      title="条目"
+      description="查看并维护当前分类。"
     >
       <template #actions>
         <ElSelect
@@ -452,7 +452,7 @@ async function handleImportKnowledge() {
         </ElSelect>
         <ElInput
           v-model="workspace.knowledgeFilters.q"
-          placeholder="搜索标题或摘要"
+          placeholder="搜索条目"
           :clearable="true"
           size="small"
           class="!w-full md:!w-[200px]"
@@ -472,7 +472,7 @@ async function handleImportKnowledge() {
         v-if="!workspace.hasAdminToken.value"
         class="mb-4"
         type="info"
-        title="填写访问口令后，这里会展示知识条目列表。"
+        title="填写访问口令后可查看列表。"
         :closable="false"
         show-icon
       />
@@ -493,7 +493,7 @@ async function handleImportKnowledge() {
         v-else-if="workspace.hasAdminToken.value && workspace.knowledgeSnippets.value.length === 0"
         class="rounded-[var(--radius-xl)] border border-dashed border-[var(--app-line)] py-12"
       >
-        <ElEmpty description="当前筛选条件下暂无知识条目。" :image-size="100" />
+        <ElEmpty description="当前没有条目。" :image-size="100" />
       </div>
 
       <div v-else class="space-y-3">
@@ -503,30 +503,27 @@ async function handleImportKnowledge() {
           class="knowledge-card"
         >
           <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="space-y-2">
+            <div class="space-y-1.5">
               <div class="flex flex-wrap gap-2">
                 <ElTag effect="plain" size="small">
                   {{ formatAgentLabel(item.agent) }}
                 </ElTag>
-                <ElTag type="warning" effect="light" size="small">
-                  {{ formatKnowledgeCategoryLabel(workspace.knowledgeFilters.category) }}
-                </ElTag>
-                <ElTag effect="plain" size="small">
-                  编号 {{ trimText(item.id, '待补充') }}
-                </ElTag>
+                <span class="text-xs text-[var(--app-muted)]">
+                  {{ trimText(item.id, '待补充') }}
+                </span>
               </div>
-              <h3 class="text-sm font-semibold tracking-[-0.02em] text-[var(--app-ink)]">
-                {{ trimText(item.title, '未命名知识条目') }}
+              <h3 class="app-block-title">
+                {{ trimText(item.title, '未命名条目') }}
               </h3>
             </div>
             <span class="text-xs text-[var(--app-muted)]">
               {{ trimText(item.source, '来源待补充') }}
             </span>
           </div>
-          <p class="mt-3 text-sm leading-7 text-[var(--app-muted-strong)]">
+          <p class="mt-2 text-sm leading-6 text-[var(--app-muted-strong)]">
             {{ trimText(item.summary, trimText(item.content)) }}
           </p>
-          <div v-if="item.tags?.length" class="mt-3 flex flex-wrap gap-2">
+          <div v-if="item.tags?.length" class="mt-2 flex flex-wrap gap-1.5">
             <ElTag v-for="tag in item.tags" :key="tag" effect="plain" size="small">
               {{ tag }}
             </ElTag>

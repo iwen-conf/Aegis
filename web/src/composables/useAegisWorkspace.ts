@@ -346,23 +346,23 @@ function createAegisWorkspace() {
   })
   const currentLLMStatusSummary = computed(() => {
     if (!currentLLMSettings.value) {
-      return '正在读取当前生效配置。'
+      return '正在读取当前配置。'
     }
 
     if (currentLLMSettings.value.provider === 'rulebased') {
       if (currentLLMSettings.value.api_key_configured) {
-        return '当前服务端使用内置审查模式，但仍保留了一份已保存的外部访问密钥。'
+        return '当前使用内置审查，仍保留外部密钥。'
       }
 
-      return '当前服务端使用内置审查模式。'
+      return '当前使用内置审查。'
     }
 
     const model = currentLLMSettings.value.model?.trim()
     if (!model) {
-      return '当前服务端已切换到外部模型模式，但还没有选择模型。'
+      return '当前已切换到外部模型，但还没有选择模型。'
     }
 
-    return `当前服务端使用 ${model}。`
+    return `当前使用 ${model}。`
   })
   const hasLLMAccessKey = computed(
     () => llmAPIKeyConfigured.value || llmSettings.apiKey.trim().length > 0,
@@ -480,18 +480,18 @@ function createAegisWorkspace() {
   const canProbeRetrieverSettings = computed(() => !loading.probeRetriever)
   const retrieverSettingsHint = computed(() => {
     if (!usesVectorStoreRetriever.value) {
-      return '当前检索后端不依赖外部向量服务，保存后会直接使用新的召回方式。'
+      return '当前不依赖外部向量服务。'
     }
     if (usesOpenAIEmbeddings.value && usesQdrantIndex.value) {
-      return '当前会同时校验 Embedding 服务和 Qdrant 索引，请确保两边地址、模型和访问凭据都已填写。'
+      return '当前会同时校验 Embedding 和 Qdrant。'
     }
     if (usesOpenAIEmbeddings.value) {
-      return '当前会调用外部 Embedding 服务生成向量，请确认地址、模型和访问密钥有效。'
+      return '当前会调用外部 Embedding 服务。'
     }
     if (usesQdrantIndex.value) {
-      return '当前会把向量写入 Qdrant，请确认地址、Collection 名称和访问凭据有效。'
+      return '当前会把向量写入 Qdrant。'
     }
-    return '当前使用本地 Hash 向量和内存索引，适合本地开发和演示。'
+    return '当前使用本地 Hash 向量和内存索引。'
   })
   const canDisableExternalLLM = computed(() => {
     if (!currentLLMSettings.value || loading.saveSettings) {
@@ -513,17 +513,17 @@ function createAegisWorkspace() {
   const llmAPIKeyHint = computed(() => {
     if (usesExternalLLM.value) {
       if (llmAPIKeyConfigured.value) {
-        return '当前已保存访问密钥。留空保存会继续沿用。'
+        return '当前已保存密钥。留空沿用。'
       }
 
-      return '填写访问密钥后，才能读取可用模型并保存设置。'
+      return '填写密钥后可读取模型并保存。'
     }
 
     if (currentLLMSettings.value?.api_key_configured) {
-      return '当前已切回内置审查；如果不再需要外部模型，可直接清除已保存的访问密钥。'
+      return '当前已切回内置审查，可按需清除密钥。'
     }
 
-    return '当前使用内置审查模式，无需额外填写模型服务信息。'
+    return '当前使用内置审查，无需额外模型信息。'
   })
 
   watch(
@@ -948,7 +948,7 @@ function createAegisWorkspace() {
       }
 
       if (!options?.silent) {
-        notifySuccess('可选模型列表已更新。')
+        notifySuccess('模型列表已更新。')
       }
     } catch (error) {
       const message = getErrorMessage(error)
@@ -963,7 +963,7 @@ function createAegisWorkspace() {
 
   async function saveLLMConfiguration() {
     if (!canSaveLLMSettings.value) {
-      notifyError('请先补全模型服务信息，再保存设置。')
+      notifyError('先补全模型信息。')
       return
     }
 
@@ -973,7 +973,7 @@ function createAegisWorkspace() {
     try {
       const response = await saveLLMSettings(config.value, buildLLMSettingsInput())
       applyLLMSettingsView(response.data)
-      notifySuccess('模型设置已保存并立即生效。')
+      notifySuccess('模型已保存。')
     } catch (error) {
       const message = getErrorMessage(error)
       llmSettingsError.value = message
@@ -985,7 +985,7 @@ function createAegisWorkspace() {
 
   async function savePromptConfiguration() {
     if (!canSavePromptSettings.value) {
-      notifyError('请先完善每位专家的提示词和审查要求，再保存设置。')
+      notifyError('先补全提示词。')
       return
     }
 
@@ -995,7 +995,7 @@ function createAegisWorkspace() {
     try {
       const response = await savePromptSettings(config.value, buildPromptSettingsInput())
       applyPromptSettingsView(response.data)
-      notifySuccess('提示词设置已保存并立即生效。')
+      notifySuccess('提示词已保存。')
     } catch (error) {
       const message = getErrorMessage(error)
       promptSettingsError.value = message
@@ -1007,7 +1007,7 @@ function createAegisWorkspace() {
 
   async function saveRetrieverConfiguration() {
     if (!canSaveRetrieverSettings.value) {
-      notifyError('请先补全检索后端和向量服务信息，再保存设置。')
+      notifyError('先补全检索信息。')
       return
     }
 
@@ -1018,7 +1018,7 @@ function createAegisWorkspace() {
       const response = await saveRetrieverSettings(config.value, buildRetrieverSettingsInput())
       applyRetrieverSettingsView(response.data)
       await syncRetrieverOptions({ silent: true, preferSelection: false })
-      notifySuccess('检索设置已保存并立即生效。')
+      notifySuccess('检索设置已保存。')
     } catch (error) {
       const message = getErrorMessage(error)
       retrieverSettingsError.value = message
@@ -1030,7 +1030,7 @@ function createAegisWorkspace() {
 
   async function testRetrieverConfiguration() {
     if (!canTestRetrieverSettings.value) {
-      notifyError('请先补全检索诊断所需的连接信息。')
+      notifyError('先补全检测信息。')
       return
     }
 
@@ -1042,9 +1042,9 @@ function createAegisWorkspace() {
       retrieverDiagnostics.value = response.data
       await syncRetrieverOptions({ silent: true, preferSelection: false })
       if (response.data.overall_status === 'ok') {
-        notifySuccess('检索连接测试通过。')
+        notifySuccess('检测通过。')
       } else {
-        notifyWarning('检索连接测试发现问题，请查看诊断结果。')
+        notifyWarning('检测发现问题。')
       }
     } catch (error) {
       const message = getErrorMessage(error)
@@ -1066,9 +1066,9 @@ function createAegisWorkspace() {
       await syncRetrieverOptions({ silent: true, preferSelection: true })
 
       if (response.data.checks.some((check) => check.status === 'ok')) {
-        notifySuccess('已根据当前环境填充检索建议。')
+        notifySuccess('已填入推荐设置。')
       } else {
-        notifyWarning('已应用基础检索建议，请查看环境探测结果。')
+        notifyWarning('已填入基础设置。')
       }
     } catch (error) {
       const message = getErrorMessage(error)
@@ -1093,7 +1093,7 @@ function createAegisWorkspace() {
         retrieverSettings.vectorEmbeddingModel = retrieverEmbeddingModels.value[0].id
       }
       if (!options?.silent) {
-        notifySuccess('可用 Embedding 模型列表已更新。')
+        notifySuccess('Embedding 模型已更新。')
       }
     } catch (error) {
       const message = getErrorMessage(error)
@@ -1120,7 +1120,7 @@ function createAegisWorkspace() {
         retrieverSettings.vectorQdrantCollection = retrieverCollections.value[0].id
       }
       if (!options?.silent) {
-        notifySuccess('可用集合列表已更新。')
+        notifySuccess('集合列表已更新。')
       }
     } catch (error) {
       const message = getErrorMessage(error)
@@ -1178,7 +1178,7 @@ function createAegisWorkspace() {
 
       llmModelOptions.value = []
       applyLLMSettingsView(response.data)
-      notifySuccess('已切回内置审查，并清除已保存的外部访问密钥。')
+      notifySuccess('已切回内置审查。')
     } catch (error) {
       const message = getErrorMessage(error)
       llmSettingsError.value = message
@@ -1205,7 +1205,7 @@ function createAegisWorkspace() {
       })
 
       applyLLMSettingsView(response.data)
-      notifySuccess('已清除已保存的外部访问密钥。')
+      notifySuccess('密钥已清除。')
     } catch (error) {
       const message = getErrorMessage(error)
       llmSettingsError.value = message
@@ -1274,7 +1274,7 @@ function createAegisWorkspace() {
     try {
       await upsertKnowledge(config.value, { category, snippet })
       await loadKnowledgeCatalogOnly()
-      notifySuccess('知识条目已保存。')
+      notifySuccess('条目已保存。')
     } catch (error) {
       const message = getErrorMessage(error)
       adminError.value = message
@@ -1309,7 +1309,7 @@ function createAegisWorkspace() {
     try {
       await deleteKnowledge(config.value, category, snippetID)
       await loadKnowledgeCatalogOnly()
-      notifySuccess('知识条目已删除。')
+      notifySuccess('条目已删除。')
     } catch (error) {
       const message = getErrorMessage(error)
       adminError.value = message
@@ -1509,7 +1509,7 @@ function createAegisWorkspace() {
 
       await refreshWorkspace()
       createError.value = ''
-      notifySuccess('合同已提交，页面已同步最新进度。')
+      notifySuccess('合同已提交。')
       return response.data
     } catch (error) {
       const message = getErrorMessage(error)
@@ -1542,7 +1542,7 @@ function createAegisWorkspace() {
         loadTaskReport(taskID),
       ])
       lastRefreshAt.value = new Date()
-      notifySuccess('处理结论已提交，合同状态已更新。')
+      notifySuccess('结论已提交。')
     } catch (error) {
       notifyError(getErrorMessage(error))
     } finally {
@@ -1565,7 +1565,7 @@ function createAegisWorkspace() {
     try {
       const result = await exportReviewReport(config.value, selectedTask.value.task_id, format)
       triggerDownload(result.blob, result.fileName)
-      notifySuccess(format === 'json' ? '结构化结果已开始下载。' : '可读报告已开始下载。')
+      notifySuccess(format === 'json' ? '结果已开始下载。' : '报告已开始下载。')
     } catch (error) {
       notifyError(getErrorMessage(error))
     } finally {
@@ -1595,7 +1595,7 @@ function createAegisWorkspace() {
       }
 
       lastRefreshAt.value = new Date()
-      notifySuccess('已创建新的审查版本，页面已切换到最新结果。')
+      notifySuccess('已新建版本。')
     } catch (error) {
       notifyError(getErrorMessage(error))
     } finally {
@@ -1610,7 +1610,7 @@ function createAegisWorkspace() {
     writeStoredValue(ADMIN_TOKEN_STORAGE_KEY, adminToken.value)
     writeStoredValue(SCOPE_ID_STORAGE_KEY, scopeId.value)
     void refreshWorkspace()
-    notifySuccess('连接设置已保存。')
+    notifySuccess('连接已保存。')
   }
 
   async function refreshOpenTaskRuntime() {

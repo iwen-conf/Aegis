@@ -12,7 +12,7 @@ export function notifySuccess(message: string) {
 export function notifyError(message: string) {
   ElNotification({
     type: 'error',
-    title: '请处理',
+    title: '请检查',
     message,
     duration: 4500,
   })

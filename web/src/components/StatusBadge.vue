@@ -32,7 +32,7 @@ const appearance = computed(() => {
       return {
         label: formatStatusLabel(props.status),
         class: 'status-badge-pending',
-        dotClass: 'bg-[var(--app-info)]',
+        dotClass: 'bg-[var(--app-neutral)]',
       }
   }
 })

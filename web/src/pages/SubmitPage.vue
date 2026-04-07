@@ -21,25 +21,24 @@ async function handleComposerSubmit(payload: CreateReviewSubmission) {
 </script>
 
 <template>
-  <div class="mx-auto max-w-3xl space-y-6 animate-fade-in">
-    <!-- Page header -->
-    <div>
-      <h2 class="text-xl font-bold tracking-[-0.03em] text-[var(--app-ink)]">提交合同</h2>
-      <p class="mt-1 text-sm text-[var(--app-muted)]">
-        支持粘贴正文或上传文件，系统会自动整理重点并给出下一步建议。
+  <div class="app-page app-page-narrow">
+    <div class="app-page-header">
+      <h2 class="app-page-title">提交合同</h2>
+      <p class="app-page-copy">
+        粘贴正文或上传文件后即可开始审查。
       </p>
     </div>
 
     <SectionPanel
-      title="新建审查"
-      description="填写合同信息后提交，将自动进入审查流程。"
+      title="提交"
+      description="填写后直接提交。"
     >
       <ElAlert
         v-if="workspace.createError.value"
         data-testid="submit-create-error"
         class="mb-4"
         type="error"
-        title="本次提交没有完成"
+        title="提交没有完成"
         :description="workspace.createError.value"
         :closable="false"
         show-icon
@@ -52,21 +51,16 @@ async function handleComposerSubmit(payload: CreateReviewSubmission) {
       />
     </SectionPanel>
 
-    <!-- Tips -->
     <div class="glass-card glass-card-glow p-5">
-      <h3 class="text-sm font-semibold text-[var(--app-ink)] mb-3">💡 使用提示</h3>
+      <h3 class="app-block-title mb-3">提交说明</h3>
       <ul class="space-y-2 text-sm text-[var(--app-muted-strong)]">
         <li class="flex items-start gap-2">
           <span class="mt-1 h-1.5 w-1.5 rounded-full bg-[var(--app-primary)] shrink-0" />
-          可以粘贴完整合同正文，支持中英文混合。
+          支持直接粘贴合同正文。
         </li>
         <li class="flex items-start gap-2">
           <span class="mt-1 h-1.5 w-1.5 rounded-full bg-[var(--app-primary)] shrink-0" />
-          也可上传 PDF、Word 等文件格式。
-        </li>
-        <li class="flex items-start gap-2">
-          <span class="mt-1 h-1.5 w-1.5 rounded-full bg-[var(--app-primary)] shrink-0" />
-          提交后系统自动生成摘要、风险和建议动作。
+          也可上传 PDF、Word 或文本文件。
         </li>
       </ul>
     </div>

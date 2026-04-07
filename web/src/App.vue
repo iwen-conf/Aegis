@@ -30,6 +30,13 @@ const queueCount = computed(
     workspace.overview?.value?.human_review_queue?.length ??
     workspace.recentTasks.value.filter((item) => item.status === 'awaiting_human_review').length,
 )
+const currentPageTitle = computed(() => {
+  const title = route.meta?.title
+  return typeof title === 'string' && title.trim() ? title : '工作台'
+})
+const topbarSectionLabel = computed(() =>
+  route.name === 'dashboard' ? '首页' : currentPageTitle.value,
+)
 
 /* ─── Task detail deep-link ─── */
 function parseTaskLocation(): string | null {
@@ -91,18 +98,16 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app-layout">
-    <!-- Background glows -->
+    <!-- Background texture -->
     <div class="bg-glow">
-      <div class="bg-glow-orb bg-glow-orb-1" />
-      <div class="bg-glow-orb bg-glow-orb-2" />
-      <div class="bg-glow-orb bg-glow-orb-3" />
       <div class="bg-grid" />
     </div>
 
     <!-- Sidebar -->
     <nav class="app-sidebar">
       <router-link to="/" class="app-sidebar-logo">
-        Æ
+        <span class="app-sidebar-logo-mark">Æ</span>
+        <span class="app-sidebar-logo-text">Aegis</span>
       </router-link>
 
       <div class="app-sidebar-nav">
@@ -115,13 +120,13 @@ onBeforeUnmount(() => {
           :class="{ 'app-sidebar-item-active': route.name === item.routeName }"
         >
           <AppIcon :name="item.icon" class="h-5 w-5" />
-          <span class="app-sidebar-tooltip">{{ item.label }}</span>
+          <span class="app-sidebar-item-label">{{ item.label }}</span>
 
           <!-- Queue badge -->
           <span
             v-if="item.routeName === 'queue' && queueCount > 0"
             data-testid="queue-nav-badge"
-            class="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--app-danger)] px-1 text-[10px] font-bold text-white"
+            class="app-sidebar-badge"
             style="font-family: 'Inter', sans-serif;"
           >
             {{ queueCount > 9 ? '9+' : queueCount }}
@@ -135,9 +140,11 @@ onBeforeUnmount(() => {
       <!-- Topbar -->
       <header class="app-topbar">
         <div class="app-topbar-title">
-          <h1 class="text-lg font-semibold tracking-[-0.03em] text-[var(--app-ink)]">
-            合同审查工作台
-          </h1>
+          <div class="app-topbar-context">
+            <span class="app-topbar-app">Aegis</span>
+            <span class="app-topbar-slash">/</span>
+            <span class="app-topbar-page">{{ topbarSectionLabel }}</span>
+          </div>
           <div class="app-topbar-status">
             <span
               class="status-dot"

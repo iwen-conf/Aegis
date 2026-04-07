@@ -20,18 +20,17 @@ async function handleResumeTask(taskID: string) {
 </script>
 
 <template>
-  <div class="space-y-6 animate-fade-in">
-    <!-- Page header -->
-    <div>
-      <h2 class="text-xl font-bold tracking-[-0.03em] text-[var(--app-ink)]">待处理合同</h2>
-      <p class="mt-1 text-sm text-[var(--app-muted)]">
-        需要人工确认的合同，方便快速进入处理动作。
+  <div class="app-page">
+    <div class="app-page-header">
+      <h2 class="app-page-title">待处理合同</h2>
+      <p class="app-page-copy">
+        这里集中处理待处理合同。
       </p>
     </div>
 
     <SectionPanel
-      title="审查队列"
-      description="系统已完成初步分析，等待您的最终确认。"
+      title="队列"
+      description="按顺序处理当前队列。"
     >
       <template #actions>
         <span class="queue-label">
@@ -52,7 +51,7 @@ async function handleResumeTask(taskID: string) {
         v-if="!workspace.hasAdminToken.value"
         class="mb-4"
         type="info"
-        title="当前仅显示你现有访问权限可见的待处理项。填写访问口令后，可查看完整待处理队列。"
+        title="填写访问口令后可查看完整队列。"
         :closable="false"
         show-icon
       />
@@ -60,7 +59,7 @@ async function handleResumeTask(taskID: string) {
       <TaskTable
         :items="queueItems"
         :loading="workspace.loading.admin || workspace.loading.workspace"
-        empty-description="当前没有需要人工确认的合同。"
+        empty-description="当前没有待处理合同。"
         :show-resume-action="true"
         :on-open-task="workspace.openTaskDetail"
         :on-resume-task="handleResumeTask"

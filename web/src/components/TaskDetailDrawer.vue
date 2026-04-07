@@ -52,9 +52,9 @@ const drawerOpen = computed({
 
 const detailTab = ref<'summary' | 'risks' | 'timeline'>('summary')
 const tabItems = [
-  { label: '审查结论', value: 'summary' },
-  { label: '风险项', value: 'risks' },
-  { label: '处理历程', value: 'timeline' },
+  { label: '结论', value: 'summary' },
+  { label: '风险', value: 'risks' },
+  { label: '历程', value: 'timeline' },
 ] as const
 
 const selectedRiskItems = computed<RiskItem[]>(
@@ -91,22 +91,22 @@ const nextActionLabel = computed(() => formatTaskNextStep(currentTaskProgress.va
 
 const deliverySummary = computed(() => {
   if (props.workspace.loading.report) {
-    return '正在同步这份合同的结果，请稍后查看下载入口和后续动作。'
+    return '正在同步结果。'
   }
 
   if (props.workspace.reportReady.value && humanDecisionReady.value) {
-    return '当前已有初步结果，可先查看和下载；完成处理结论后，这里会自动更新为最终结果。'
+    return '当前可先查看结果，处理完成后会自动更新。'
   }
 
   if (props.workspace.reportReady.value) {
-    return '最终结果已经整理完成，可以直接下载并继续后续沟通。'
+    return '结果已准备好，可以直接下载。'
   }
 
   if (humanDecisionReady.value) {
-    return '完成本次处理结论后，这里会提供可下载的最终结果和后续版本入口。'
+    return '提交处理结论后，这里会提供最终结果。'
   }
 
-  return '系统正在整理这份合同的结果，完成后这里会提供下载和历史版本查看入口。'
+  return '系统正在整理结果。'
 })
 
 const downloadStatusLabel = computed(() => {
@@ -142,29 +142,29 @@ const structuredDownloadLabel = computed(() =>
 )
 
 const readableDownloadLabel = computed(() =>
-  humanDecisionReady.value ? '下载当前可读报告' : '下载可读报告',
+  humanDecisionReady.value ? '下载当前可读结果' : '下载可读结果',
 )
 
 const nextVersionHint = computed(() => {
   if (props.workspace.canStartNewVersion.value) {
-    return '如果需要再次审查，可以基于当前版本生成新版本，同时保留历史记录。'
+    return '如需再次审查，可基于当前版本生成新版本。'
   }
 
   if (props.workspace.selectedTask.value?.status === 'pending') {
-    return '当前版本仍在审查中，完成后才可生成新版本。'
+    return '当前版本仍在处理中。'
   }
 
   if (humanDecisionReady.value) {
-    return '当前版本仍在等待处理结论，完成后才可生成新版本。'
+    return '当前版本仍在等待处理结论。'
   }
 
   return '当前版本暂时不能生成新版本。'
 })
 
 const humanActionOptions = [
-  { label: '可以继续', value: 'approved' },
-  { label: '需调整后继续', value: 'needs_changes' },
-  { label: '暂不通过', value: 'rejected' },
+  { label: '通过', value: 'approved' },
+  { label: '需调整', value: 'needs_changes' },
+  { label: '不通过', value: 'rejected' },
 ]
 
 watch(
@@ -226,8 +226,8 @@ async function handleCopyLink() {
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="space-y-3">
             <div class="flex flex-wrap items-center gap-3">
-              <h2 class="text-xl font-semibold tracking-[-0.03em] text-[var(--app-ink)]">
-                {{ trimText(props.workspace.selectedTask.value?.contract_name, '合同详情') }}
+              <h2 class="app-page-title">
+                {{ trimText(props.workspace.selectedTask.value?.contract_name, '合同') }}
               </h2>
               <StatusBadge :status="currentTaskProgress?.status" />
             </div>
@@ -255,7 +255,7 @@ async function handleCopyLink() {
               <AppIcon name="refresh" class="mr-1 h-3.5 w-3.5" />
               刷新
             </ElButton>
-            <ElButton size="small" @click="handleCopyLink">复制链接</ElButton>
+            <ElButton size="small" @click="handleCopyLink">复制</ElButton>
             <ElButton size="small" @click="closeDrawer">关闭</ElButton>
           </div>
         </div>
@@ -275,20 +275,36 @@ async function handleCopyLink() {
       <template v-else-if="props.workspace.selectedTask.value">
         <!-- Overview descriptions -->
         <ElDescriptions :column="2" border class="rounded-[var(--radius-lg)]">
-          <ElDescriptionsItem label="最近更新">
+          <ElDescriptionsItem label="更新">
             {{ formatDateTime(props.workspace.selectedTask.value.updated_at) }}
           </ElDescriptionsItem>
-          <ElDescriptionsItem label="高优先级事项">
+          <ElDescriptionsItem label="优先">
             {{
               props.workspace.selectedTask.value.report?.counts?.high ??
                 selectedRiskItems.filter((item) => item.risk_level === 'high').length
             }}
           </ElDescriptionsItem>
-          <ElDescriptionsItem label="人工确认">
-            {{ humanDecisionReady ? '需要处理' : '已完成或暂不需要' }}
+          <ElDescriptionsItem label="处理">
+            {{ humanDecisionReady ? '待处理' : '已处理' }}
           </ElDescriptionsItem>
-          <ElDescriptionsItem label="当前下一步">
+          <ElDescriptionsItem label="下一步">
             {{ nextActionLabel }}
+          </ElDescriptionsItem>
+          <ElDescriptionsItem label="项目">
+            <div class="space-y-1">
+              <div>{{ props.workspace.selectedTask.value.project_name || '独立合同' }}</div>
+              <div
+                v-if="props.workspace.selectedTask.value.project_id"
+                class="text-xs break-all text-[var(--app-muted)]"
+              >
+                {{ props.workspace.selectedTask.value.project_id }}
+              </div>
+            </div>
+          </ElDescriptionsItem>
+          <ElDescriptionsItem label="合同编号">
+            <span class="text-xs break-all text-[var(--app-muted)]">
+              {{ props.workspace.selectedTask.value.contract_id || '--' }}
+            </span>
           </ElDescriptionsItem>
         </ElDescriptions>
 
@@ -296,7 +312,8 @@ async function handleCopyLink() {
         <ElAlert
           v-if="props.workspace.selectedTask.value.last_error"
           type="warning"
-          :title="props.workspace.selectedTask.value.last_error"
+          title="处理未完成"
+          :description="props.workspace.selectedTask.value.last_error"
           :closable="false"
           show-icon
         />
@@ -304,8 +321,8 @@ async function handleCopyLink() {
         <ElAlert
           v-if="props.workspace.selectedTask.value.human_decision"
           type="success"
-          :title="`最新处理结论：${formatHumanActionLabel(props.workspace.selectedTask.value.human_decision.action)}`"
-          :description="trimText(props.workspace.selectedTask.value.human_decision.notes)"
+          title="最新处理"
+          :description="`${formatHumanActionLabel(props.workspace.selectedTask.value.human_decision.action)}：${trimText(props.workspace.selectedTask.value.human_decision.notes)}`"
           :closable="false"
           show-icon
         />
@@ -313,8 +330,8 @@ async function handleCopyLink() {
         <!-- Delivery & Versions -->
         <section class="drawer-panel">
           <div class="drawer-panel-header">
-            <h3 class="drawer-panel-title">交付与版本</h3>
-            <span class="drawer-panel-meta">当前版本 {{ currentVersionNumber }}</span>
+            <h3 class="drawer-panel-title">结果</h3>
+            <span class="drawer-panel-meta">版本 {{ currentVersionNumber }}</span>
           </div>
           <p class="drawer-panel-copy">
             {{ deliverySummary }}
@@ -322,15 +339,15 @@ async function handleCopyLink() {
 
           <div class="mt-4 grid gap-3 sm:grid-cols-3">
             <div class="delivery-meta-card">
-              <p class="delivery-meta-label">结果状态</p>
+              <p class="delivery-meta-label">状态</p>
               <p class="delivery-meta-value">{{ downloadStatusLabel }}</p>
             </div>
             <div class="delivery-meta-card">
-              <p class="delivery-meta-label">结果更新时间</p>
+              <p class="delivery-meta-label">更新</p>
               <p class="delivery-meta-value">{{ reportGeneratedLabel }}</p>
             </div>
             <div class="delivery-meta-card">
-              <p class="delivery-meta-label">历史版本</p>
+              <p class="delivery-meta-label">版本</p>
               <p class="delivery-meta-value">{{ versionCount }}</p>
             </div>
           </div>
@@ -359,7 +376,7 @@ async function handleCopyLink() {
               :loading="props.workspace.loading.rerun"
               @click="props.workspace.startNewVersion"
             >
-              生成新版本
+              新建版本
             </ElButton>
           </div>
 
@@ -370,7 +387,7 @@ async function handleCopyLink() {
           <!-- Version history -->
           <div class="mt-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
-              <h4 class="text-sm font-semibold text-[var(--app-ink)]">版本记录</h4>
+              <h4 class="app-block-title">版本</h4>
               <span class="drawer-panel-meta">
                 {{ versionCount }} 个版本
               </span>
@@ -393,7 +410,7 @@ async function handleCopyLink() {
               v-else-if="props.workspace.taskVersions.value.length === 0"
               class="mt-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--app-line)] py-8"
             >
-              <ElEmpty description="当前还没有可展示的版本记录。" :image-size="80" />
+              <ElEmpty description="当前没有版本记录。" :image-size="80" />
             </div>
 
             <div v-else class="mt-3 space-y-3">
@@ -430,7 +447,7 @@ async function handleCopyLink() {
                 </div>
 
                 <p class="version-item-copy">
-                  {{ trimText(item.report_summary, '可在详情中查看这一版的完整结论和重点事项。') }}
+                  {{ trimText(item.report_summary, '可在详情中查看这一版结果。') }}
                 </p>
 
                 <div class="mt-2 flex flex-wrap gap-3 text-xs text-[var(--app-muted)]">
@@ -438,7 +455,7 @@ async function handleCopyLink() {
                     {{ formatStageLabel(item.runtime?.current_stage ?? item.current_stage) }}
                   </span>
                   <span>
-                    最近更新
+                    更新
                     {{ formatDateTime(item.updated_at ?? item.runtime?.updated_at_unix) }}
                   </span>
                 </div>
@@ -462,7 +479,7 @@ async function handleCopyLink() {
           <div v-if="detailTab === 'summary'" class="mt-4 space-y-4">
             <section class="drawer-panel">
               <div class="drawer-panel-header">
-                <h3 class="drawer-panel-title">结论摘要</h3>
+                <h3 class="drawer-panel-title">结论</h3>
                 <span class="drawer-panel-meta">
                   {{ formatFullDateTime(props.workspace.selectedTask.value.report?.generated_at) }}
                 </span>
@@ -471,7 +488,7 @@ async function handleCopyLink() {
                 {{
                   trimText(
                     props.workspace.selectedTask.value.report?.summary,
-                    '系统正在整理这份合同的结论，请稍后刷新查看。',
+                    '系统正在整理结果。',
                   )
                 }}
               </p>
@@ -479,15 +496,15 @@ async function handleCopyLink() {
 
             <section class="drawer-panel">
               <div class="drawer-panel-header">
-                <h3 class="drawer-panel-title">建议下一步</h3>
+                <h3 class="drawer-panel-title">下一步</h3>
               </div>
               <p class="drawer-panel-copy">
                 {{
                   trimText(
                     props.workspace.selectedTask.value.report?.recommended_next_step,
                     humanDecisionReady
-                      ? '请先确认处理结论，系统会据此更新最终状态。'
-                      : '当前没有额外动作，建议保留结论用于后续沟通。',
+                      ? '先提交处理结论。'
+                      : '当前没有额外动作。',
                   )
                 }}
               </p>
@@ -495,14 +512,14 @@ async function handleCopyLink() {
 
             <section class="drawer-panel">
               <div class="drawer-panel-header">
-                <h3 class="drawer-panel-title">角色结论</h3>
+                <h3 class="drawer-panel-title">角色</h3>
               </div>
 
               <div
                 v-if="selectedSummaries.length === 0"
                 class="mt-3 rounded-[var(--radius-lg)] border border-dashed border-[var(--app-line)] py-8"
               >
-                <ElEmpty description="这份合同暂时没有可展示的角色结论。" :image-size="80" />
+                <ElEmpty description="当前没有角色结论。" :image-size="80" />
               </div>
 
               <div v-else class="mt-3 space-y-3">
@@ -512,11 +529,11 @@ async function handleCopyLink() {
                   class="summary-card"
                 >
                   <div class="flex items-center justify-between gap-3">
-                    <h4 class="text-sm font-semibold text-[var(--app-ink)]">
+                    <h4 class="app-block-title">
                       {{ formatAgentLabel(finding.agent) }}
                     </h4>
                     <ElTag effect="plain" size="small">
-                      {{ finding.risk_items?.length ?? 0 }} 条提示
+                      {{ finding.risk_items?.length ?? 0 }} 项
                     </ElTag>
                   </div>
                   <p class="mt-2 text-sm leading-7 text-[var(--app-muted-strong)]">
@@ -533,7 +550,7 @@ async function handleCopyLink() {
               v-if="selectedRiskItems.length === 0"
               class="rounded-[var(--radius-xl)] border border-dashed border-[var(--app-line)] py-10"
             >
-              <ElEmpty description="这份合同暂时没有需要重点处理的事项。" :image-size="80" />
+              <ElEmpty description="当前没有重点事项。" :image-size="80" />
             </div>
 
             <div v-else class="space-y-3">
@@ -565,7 +582,7 @@ async function handleCopyLink() {
                         {{ item.clause_ref }}
                       </ElTag>
                     </div>
-                    <h3 class="text-sm font-semibold tracking-[-0.02em] text-[var(--app-ink)]">
+                    <h3 class="app-block-title">
                       {{ trimText(item.title, '待处理事项') }}
                     </h3>
                   </div>
@@ -575,7 +592,7 @@ async function handleCopyLink() {
                 </p>
                 <div class="mt-3 rounded-[var(--radius-md)] bg-[var(--app-surface)] border border-[var(--app-line)] px-4 py-3">
                   <p class="text-xs font-medium uppercase tracking-[0.2em] text-[var(--app-muted)]" style="font-family: 'Inter', sans-serif;">
-                    建议动作
+                    建议
                   </p>
                   <p class="mt-2 text-sm leading-7 text-[var(--app-ink)]">
                     {{ trimText(item.recommendation) }}
@@ -601,7 +618,7 @@ async function handleCopyLink() {
               v-if="selectedTimeline.length === 0"
               class="rounded-[var(--radius-xl)] border border-dashed border-[var(--app-line)] py-10"
             >
-              <ElEmpty description="这份合同暂时没有可展示的处理历程。" :image-size="80" />
+              <ElEmpty description="当前没有处理记录。" :image-size="80" />
             </div>
 
             <ElTimeline v-else>
@@ -612,8 +629,8 @@ async function handleCopyLink() {
                 placement="top"
               >
                 <div class="timeline-card">
-                  <p class="text-sm font-semibold text-[var(--app-ink)]">
-                    {{ trimText(event.message, '已记录一条处理动作。') }}
+                  <p class="app-block-title">
+                    {{ trimText(event.message, '已记录一条处理。') }}
                   </p>
                   <div class="mt-2 flex flex-wrap gap-2">
                     <ElTag effect="plain" size="small">
@@ -632,11 +649,11 @@ async function handleCopyLink() {
         <!-- Human Decision Form -->
         <section v-if="humanDecisionReady" class="glass-card glass-card-glow p-5">
           <div class="mb-5 space-y-2">
-            <h3 class="text-lg font-semibold tracking-[-0.03em] text-[var(--app-ink)]">
-              提交人工处理结论
+            <h3 class="app-card-title">
+              提交结论
             </h3>
             <p class="text-sm text-[var(--app-muted)]">
-              请给出清晰处理结论，系统会据此更新合同状态并保留本次说明。
+              提交后会更新状态并保留说明。
             </p>
           </div>
 
@@ -645,7 +662,7 @@ async function handleCopyLink() {
               <span class="field-label">处理人</span>
               <ElInput
                 v-model="props.workspace.humanReviewForm.reviewer"
-                placeholder="例如：法务负责人"
+                placeholder="填写处理人"
               />
             </label>
 
@@ -669,7 +686,7 @@ async function handleCopyLink() {
               type="textarea"
               :rows="4"
               resize="vertical"
-              placeholder="请说明需要调整的重点，便于后续跟进。"
+              placeholder="填写处理说明"
             />
           </label>
 
@@ -679,7 +696,7 @@ async function handleCopyLink() {
               :loading="props.workspace.loading.human"
               @click="props.workspace.submitDecision"
             >
-              提交处理结论
+              提交结论
             </ElButton>
           </div>
         </section>

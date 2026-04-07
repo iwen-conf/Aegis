@@ -4,7 +4,6 @@ import {
   formatContractTypeLabel,
   formatDateTime,
   formatStageLabel,
-  formatTaskNextStep,
   trimText,
 } from '@/lib/format'
 import type { ReviewTaskSummary } from '@/types/aegis'
@@ -22,7 +21,7 @@ const props = withDefaults(
   }>(),
   {
     loading: false,
-    emptyDescription: '暂时还没有可展示的合同记录。',
+    emptyDescription: '当前没有合同记录。',
     showResumeAction: false,
     onOpenTask: undefined,
     onResumeTask: undefined,
@@ -75,29 +74,25 @@ const props = withDefaults(
 
     <ElTableColumn label="状态" min-width="160">
       <template #default="{ row }">
-        <div class="space-y-2">
+        <div class="space-y-1.5">
           <StatusBadge :status="row.status" />
           <p class="text-xs text-[var(--app-muted)]">
             {{ formatStageLabel(row.runtime?.current_stage ?? row.current_stage) }}
           </p>
-          <p class="text-xs text-[var(--app-muted)]">
-            {{ formatTaskNextStep(row.runtime ?? row) }}
-          </p>
         </div>
       </template>
     </ElTableColumn>
 
-    <ElTableColumn label="重点程度" min-width="160">
+    <ElTableColumn label="重点" min-width="160">
       <template #default="{ row }">
-        <div class="flex flex-wrap gap-1.5 text-xs">
+        <div class="flex flex-wrap gap-1 text-xs">
           <ElTag type="danger" effect="light" size="small">优先 {{ row.high_risk_count ?? 0 }}</ElTag>
           <ElTag type="warning" effect="light" size="small">关注 {{ row.medium_risk_count ?? 0 }}</ElTag>
-          <ElTag effect="plain" size="small">提示 {{ row.low_risk_count ?? 0 }}</ElTag>
         </div>
       </template>
     </ElTableColumn>
 
-    <ElTableColumn label="最近更新" min-width="120">
+    <ElTableColumn label="更新" min-width="120">
       <template #default="{ row }">
         <span class="text-sm text-[var(--app-muted-strong)]">
           {{ formatDateTime(row.updated_at ?? row.runtime?.updated_at_unix) }}
@@ -109,7 +104,7 @@ const props = withDefaults(
       <template #default="{ row }">
         <div class="flex flex-wrap justify-end gap-2">
           <ElButton link type="primary" size="small" @click.stop="props.onOpenTask?.(row.task_id)">
-            查看详情
+            查看
           </ElButton>
           <ElButton
             v-if="props.showResumeAction && row.status === 'awaiting_human_review'"
@@ -117,7 +112,7 @@ const props = withDefaults(
             size="small"
             @click.stop="props.onResumeTask?.(row.task_id)"
           >
-            继续处理
+            处理
           </ElButton>
         </div>
       </template>

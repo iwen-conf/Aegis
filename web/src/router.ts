@@ -7,7 +7,7 @@ const router = createRouter({
       path: '/',
       name: 'dashboard',
       component: () => import('@/pages/DashboardPage.vue'),
-      meta: { title: '工作总览', icon: 'house' as const },
+      meta: { title: '首页', icon: 'house' as const },
     },
     {
       path: '/submit',

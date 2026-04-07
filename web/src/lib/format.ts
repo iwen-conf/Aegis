@@ -74,34 +74,34 @@ export function formatContractTypeLabel(value?: ContractType): string {
 
 export function formatStatusLabel(value?: TaskStatus): string {
   const map: Record<TaskStatus, string> = {
-    pending: '审查中',
-    awaiting_human_review: '等待人工确认',
+    pending: '处理中',
+    awaiting_human_review: '待处理',
     completed: '已完成',
-    failed: '处理未完成',
+    failed: '未完成',
   }
 
-  return value ? map[value] : '状态未更新'
+  return value ? map[value] : '状态待更新'
 }
 
 export function formatStageLabel(value?: ReviewStage): string {
   const map: Record<ReviewStage, string> = {
-    ingest: '接收合同',
-    parse: '解析内容',
-    rules: '基础核验',
-    specialist_review: '专家审查',
-    aggregate: '整理结论',
-    human_review: '人工确认',
-    report: '生成报告',
+    ingest: '接收',
+    parse: '解析',
+    rules: '核验',
+    specialist_review: '审查',
+    aggregate: '汇总',
+    human_review: '人工处理',
+    report: '结果',
   }
 
-  return value ? map[value] : '等待下一步'
+  return value ? map[value] : '待更新'
 }
 
 export function formatRiskLevelLabel(value?: RiskLevel): string {
   const map: Record<RiskLevel, string> = {
-    low: '提示事项',
-    medium: '需要关注',
-    high: '优先处理',
+    low: '提示',
+    medium: '关注',
+    high: '优先',
   }
 
   return value ? map[value] : '风险等级'
@@ -121,56 +121,56 @@ export function formatAgentLabel(value?: SpecialistAgent): string {
 
 export function formatKnowledgeCategoryLabel(value?: KnowledgeCategory): string {
   const map: Record<KnowledgeCategory, string> = {
-    clause: '条款参考',
-    precedent: '案例参考',
+    clause: '条款',
+    precedent: '案例',
   }
 
-  return value ? map[value] : '知识条目'
+  return value ? map[value] : '条目'
 }
 
 export function formatHumanActionLabel(value?: HumanReviewAction): string {
   const map: Record<HumanReviewAction, string> = {
-    approved: '可以继续',
-    needs_changes: '需调整后继续',
-    rejected: '暂不通过',
+    approved: '通过',
+    needs_changes: '需调整',
+    rejected: '不通过',
   }
 
-  return value ? map[value] : '待确认'
+  return value ? map[value] : '待定'
 }
 
 export function formatTaskNextStep(value?: TaskProgressLike): string {
   if (!value) {
-    return '等待系统更新下一步。'
+    return '等待更新。'
   }
 
   if (value.resume_action === 'submit_human_review' || value.status === 'awaiting_human_review') {
-    return '请提交处理结论。'
+    return '提交处理结论。'
   }
 
   if (value.status === 'completed') {
-    return '可查看并下载结果。'
+    return '查看结果。'
   }
 
   if (value.status === 'failed') {
-    return '请查看原因后重新发起审查。'
+    return '查看原因后重试。'
   }
 
   switch (value.current_stage) {
     case 'parse':
-      return '正在读取合同内容。'
+      return '读取合同内容。'
     case 'rules':
-      return '正在检查基础条款。'
+      return '检查基础条款。'
     case 'specialist_review':
-      return '正在整理法务、财务和商务意见。'
+      return '整理审查意见。'
     case 'aggregate':
-      return '正在汇总结论。'
+      return '汇总结论。'
     case 'human_review':
-      return '正在等待处理结论。'
+      return '等待处理结论。'
     case 'report':
-      return '正在生成结果。'
+      return '生成结果。'
     case 'ingest':
     default:
-      return '正在接收合同。'
+      return '接收合同。'
   }
 }
 
