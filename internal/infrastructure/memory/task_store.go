@@ -163,6 +163,11 @@ func cloneTask(task *domain.ContractReviewTask) *domain.ContractReviewTask {
 		report.RiskItems = append([]domain.RiskItem(nil), task.Report.RiskItems...)
 		cloned.Report = &report
 	}
+	if task.ProjectContext != nil {
+		projectContext := *task.ProjectContext
+		projectContext.Contracts = append([]domain.ProjectContractLink(nil), task.ProjectContext.Contracts...)
+		cloned.ProjectContext = &projectContext
+	}
 
 	return &cloned
 }
@@ -213,6 +218,18 @@ func matchesTaskFilter(task *domain.ContractReviewTask, filter domain.ReviewList
 	if filter.ContractType != "" && filter.ContractType != domain.ContractTypeUnknown && task.ContractType != filter.ContractType {
 		return false
 	}
+	if filter.ContractID != "" {
+		taskContractID := strings.TrimSpace(task.ContractID)
+		if taskContractID == "" {
+			taskContractID = strings.TrimSpace(task.TaskID)
+		}
+		if taskContractID != filter.ContractID {
+			return false
+		}
+	}
+	if filter.ProjectID != "" && strings.TrimSpace(task.ProjectID) != filter.ProjectID {
+		return false
+	}
 	if filter.RootTaskID != "" && task.RootTaskID != filter.RootTaskID {
 		return false
 	}
@@ -222,6 +239,15 @@ func matchesTaskFilter(task *domain.ContractReviewTask, filter domain.ReviewList
 
 	query := strings.ToLower(filter.Query)
 	if strings.Contains(strings.ToLower(task.TaskID), query) {
+		return true
+	}
+	if strings.Contains(strings.ToLower(task.ContractID), query) {
+		return true
+	}
+	if strings.Contains(strings.ToLower(task.ProjectID), query) {
+		return true
+	}
+	if strings.Contains(strings.ToLower(task.ProjectName), query) {
 		return true
 	}
 	if strings.Contains(strings.ToLower(task.ContractName), query) {

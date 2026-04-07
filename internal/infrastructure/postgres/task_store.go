@@ -170,6 +170,16 @@ WHERE 1 = 1`
 		args = append(args, filter.ContractType)
 		index++
 	}
+	if filter.ContractID != "" {
+		query += fmt.Sprintf(" AND COALESCE(NULLIF(payload->>'contract_id', ''), task_id) = $%d", index)
+		args = append(args, filter.ContractID)
+		index++
+	}
+	if filter.ProjectID != "" {
+		query += fmt.Sprintf(" AND payload->>'project_id' = $%d", index)
+		args = append(args, filter.ProjectID)
+		index++
+	}
 	if filter.RootTaskID != "" {
 		query += fmt.Sprintf(" AND payload->>'root_task_id' = $%d", index)
 		args = append(args, filter.RootTaskID)
@@ -181,7 +191,7 @@ WHERE 1 = 1`
 		index++
 	}
 	if filter.Query != "" {
-		query += fmt.Sprintf(" AND (payload->>'contract_name' ILIKE $%d OR task_id ILIKE $%d OR payload->'report'->>'summary' ILIKE $%d)", index, index, index)
+		query += fmt.Sprintf(" AND (payload->>'contract_name' ILIKE $%d OR task_id ILIKE $%d OR payload->>'contract_id' ILIKE $%d OR payload->>'project_id' ILIKE $%d OR payload->>'project_name' ILIKE $%d OR payload->'report'->>'summary' ILIKE $%d)", index, index, index, index, index, index)
 		args = append(args, "%"+filter.Query+"%")
 		index++
 	}

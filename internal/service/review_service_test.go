@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+
 	adkcheckpoint "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/adk/checkpoint"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/alert"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/components/parser"
@@ -319,6 +321,95 @@ func TestListReviewsFiltersByScope(t *testing.T) {
 	}
 	if items[0].TaskID != south.TaskID {
 		t.Fatalf("expected south task %s, got %s", south.TaskID, items[0].TaskID)
+	}
+}
+
+func TestCreateReviewBuildsProjectContextAcrossContracts(t *testing.T) {
+	service := newTestReviewService()
+
+	first, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "总包合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		ProjectName:  "星河园区一期",
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n项目交付包括源码、文档和部署说明。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	if _, err := uuid.Parse(first.ContractID); err != nil {
+		t.Fatalf("expected contract id to be uuid, got %q (%v)", first.ContractID, err)
+	}
+	if _, err := uuid.Parse(first.ProjectID); err != nil {
+		t.Fatalf("expected project id to be uuid, got %q (%v)", first.ProjectID, err)
+	}
+	if first.ProjectName != "星河园区一期" {
+		t.Fatalf("expected project name to be persisted, got %q", first.ProjectName)
+	}
+	if first.ProjectContext == nil || len(first.ProjectContext.Contracts) != 1 {
+		t.Fatalf("expected first task to expose one linked contract, got %+v", first.ProjectContext)
+	}
+
+	second, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "保密补充协议",
+		ContractType: domain.ContractTypeNDA,
+		ProjectID:    first.ProjectID,
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n双方应对项目资料承担保密义务。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	if second.ProjectID != first.ProjectID {
+		t.Fatalf("expected second task to reuse project id %s, got %s", first.ProjectID, second.ProjectID)
+	}
+	if second.ProjectContext == nil || len(second.ProjectContext.Contracts) != 2 {
+		t.Fatalf("expected second task to expose two linked contracts, got %+v", second.ProjectContext)
+	}
+
+	refreshedFirst, err := service.GetReview(context.Background(), first.TaskID)
+	if err != nil {
+		t.Fatalf("GetReview returned error: %v", err)
+	}
+	if refreshedFirst.ProjectContext == nil || len(refreshedFirst.ProjectContext.Contracts) != 2 {
+		t.Fatalf("expected refreshed first task to expose two linked contracts, got %+v", refreshedFirst.ProjectContext)
+	}
+}
+
+func TestRerunReviewKeepsContractIdentityAndProjectContext(t *testing.T) {
+	service := newTestReviewService()
+
+	original, err := service.CreateReview(context.Background(), domain.CreateReviewRequest{
+		ContractName: "采购主合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		ProjectName:  "海港改造项目",
+		Content:      "甲方：某科技公司\n乙方：某软件公司\n\n付款安排为首付款、里程碑付款和尾款。",
+	})
+	if err != nil {
+		t.Fatalf("CreateReview returned error: %v", err)
+	}
+
+	rerun, err := service.RerunReview(context.Background(), original.TaskID, "")
+	if err != nil {
+		t.Fatalf("RerunReview returned error: %v", err)
+	}
+
+	if rerun.ContractID != original.ContractID {
+		t.Fatalf("expected rerun contract id %s, got %s", original.ContractID, rerun.ContractID)
+	}
+	if rerun.ProjectID != original.ProjectID {
+		t.Fatalf("expected rerun project id %s, got %s", original.ProjectID, rerun.ProjectID)
+	}
+
+	projectContext, err := service.GetProjectContext(context.Background(), original.ProjectID, nil)
+	if err != nil {
+		t.Fatalf("GetProjectContext returned error: %v", err)
+	}
+	if len(projectContext.Contracts) != 1 {
+		t.Fatalf("expected one logical contract in project context after rerun, got %d", len(projectContext.Contracts))
+	}
+	if projectContext.Contracts[0].TaskID != rerun.TaskID {
+		t.Fatalf("expected latest rerun task %s to represent the contract, got %s", rerun.TaskID, projectContext.Contracts[0].TaskID)
 	}
 }
 

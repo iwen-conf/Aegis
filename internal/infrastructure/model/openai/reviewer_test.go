@@ -63,6 +63,7 @@ func TestBuildReviewRequestUsesContractContextBudget(t *testing.T) {
 
 	task := &domain.ContractReviewTask{
 		TaskID:       "task_001",
+		ContractID:   "contract_001",
 		ContractName: "测试合同",
 		ContractType: domain.ContractTypeSoftwareDevelopment,
 		Blocks: map[string]string{
@@ -78,6 +79,54 @@ func TestBuildReviewRequestUsesContractContextBudget(t *testing.T) {
 	}
 	if !strings.Contains(buildAgentInstructions(profile), "先使用工具补充依据") {
 		t.Fatal("expected agent instructions to require tool usage")
+	}
+}
+
+func TestBuildReviewRequestIncludesSiblingProjectContracts(t *testing.T) {
+	profile, err := loadPromptProfile(context.Background(), stubPromptSettingsReader{}, domain.SpecialistAgentFinance)
+	if err != nil {
+		t.Fatalf("loadPromptProfile returned error: %v", err)
+	}
+
+	task := &domain.ContractReviewTask{
+		TaskID:       "task_001",
+		ContractID:   "contract_001",
+		ProjectID:    "project_001",
+		ProjectName:  "滨江改造工程",
+		ContractName: "总包合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		OriginalText: "付款安排为首付款、里程碑付款和尾款。",
+		ProjectContext: &domain.ProjectContext{
+			ProjectID:   "project_001",
+			ProjectName: "滨江改造工程",
+			Contracts: []domain.ProjectContractLink{
+				{
+					ContractID:     "contract_001",
+					TaskID:         "task_001",
+					ContractName:   "总包合同",
+					ContractType:   domain.ContractTypeSoftwareDevelopment,
+					ContentExcerpt: "当前合同正文",
+					UpdatedAt:      time.Now(),
+				},
+				{
+					ContractID:     "contract_002",
+					TaskID:         "task_002",
+					ContractName:   "保密补充协议",
+					ContractType:   domain.ContractTypeNDA,
+					ReportSummary:  "涉及项目资料保密和披露边界。",
+					ContentExcerpt: "双方应对项目资料承担保密义务。",
+					UpdatedAt:      time.Now().Add(time.Minute),
+				},
+			},
+		},
+	}
+
+	request := buildReviewRequest(task, domain.SpecialistAgentFinance, profile)
+	if !strings.Contains(request, "保密补充协议") {
+		t.Fatal("expected sibling contract context to appear in the review request")
+	}
+	if strings.Count(request, "总包合同") > 1 {
+		t.Fatal("expected current contract to be excluded from sibling project context section")
 	}
 }
 

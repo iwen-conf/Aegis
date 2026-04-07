@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 )
@@ -17,6 +18,13 @@ type contractBlock struct {
 	Key   string
 	Value string
 	Score int
+}
+
+type projectContractBlock struct {
+	Label   string
+	Value   string
+	Score   int
+	Updated time.Time
 }
 
 func loadPromptProfile(ctx context.Context, reader PromptSettingsReader, agent domain.SpecialistAgent) (domain.PromptProfile, error) {
@@ -58,11 +66,22 @@ func buildReviewRequest(task *domain.ContractReviewTask, agent domain.Specialist
 	var builder strings.Builder
 	builder.WriteString("请根据以下合同信息完成本轮专业审查。\n\n")
 	builder.WriteString(fmt.Sprintf("任务编号：%s\n", task.TaskID))
+	builder.WriteString(fmt.Sprintf("合同编号：%s\n", task.ContractID))
 	builder.WriteString(fmt.Sprintf("合同名称：%s\n", task.ContractName))
 	builder.WriteString(fmt.Sprintf("合同类型：%s\n", task.ContractType))
+	if strings.TrimSpace(task.ProjectID) != "" {
+		builder.WriteString(fmt.Sprintf("项目编号：%s\n", task.ProjectID))
+		if strings.TrimSpace(task.ProjectName) != "" {
+			builder.WriteString(fmt.Sprintf("项目名称：%s\n", task.ProjectName))
+		}
+	}
 	builder.WriteString(fmt.Sprintf("审查角色：%s\n\n", domain.PromptLabel(agent)))
 	builder.WriteString("合同重点上下文：\n")
 	builder.WriteString(buildContractContext(task, agent, profile.MaxContextChars))
+	if projectContext := buildProjectContextContext(task, agent, projectContextBudget(profile.MaxContextChars)); projectContext != "" {
+		builder.WriteString("\n\n同项目关联合同：\n")
+		builder.WriteString(projectContext)
+	}
 	return builder.String()
 }
 
@@ -110,6 +129,80 @@ func buildContractContext(task *domain.ContractReviewTask, agent domain.Speciali
 
 	if builder.Len() == 0 {
 		return truncateRunes(trimmedText, maxChars)
+	}
+
+	return strings.TrimSpace(builder.String())
+}
+
+func buildProjectContextContext(task *domain.ContractReviewTask, agent domain.SpecialistAgent, maxChars int) string {
+	if task == nil || task.ProjectContext == nil || len(task.ProjectContext.Contracts) == 0 || maxChars <= 0 {
+		return ""
+	}
+
+	blocks := make([]projectContractBlock, 0, len(task.ProjectContext.Contracts))
+	keywords := append([]string{}, agentKeywords(agent)...)
+	keywords = append(keywords, string(task.ContractType))
+	keywords = append(keywords, extractKeywords(strings.TrimSpace(task.OriginalText))...)
+	for _, contract := range task.ProjectContext.Contracts {
+		if strings.TrimSpace(contract.ContractID) == strings.TrimSpace(task.ContractID) || strings.TrimSpace(contract.TaskID) == strings.TrimSpace(task.TaskID) {
+			continue
+		}
+
+		description := strings.TrimSpace(strings.Join([]string{
+			contract.ContractName,
+			string(contract.ContractType),
+			contract.ReportSummary,
+			contract.ContentExcerpt,
+		}, "\n"))
+		if description == "" {
+			continue
+		}
+
+		score := scoreText(description, keywords)
+		if score == 0 {
+			score = 1
+		}
+
+		entry := fmt.Sprintf(
+			"- [%s] %s | 类型：%s | 状态：%s | 摘要：%s | 节选：%s",
+			contract.ContractID,
+			contract.ContractName,
+			contract.ContractType,
+			contract.Status,
+			emptyFallback(contract.ReportSummary, "暂无摘要"),
+			emptyFallback(contract.ContentExcerpt, "暂无节选"),
+		)
+		blocks = append(blocks, projectContractBlock{
+			Label:   contract.ContractName,
+			Value:   entry,
+			Score:   score,
+			Updated: contract.UpdatedAt,
+		})
+	}
+
+	if len(blocks) == 0 {
+		return ""
+	}
+
+	sort.SliceStable(blocks, func(i, j int) bool {
+		if blocks[i].Score == blocks[j].Score {
+			if blocks[i].Updated.Equal(blocks[j].Updated) {
+				return blocks[i].Label < blocks[j].Label
+			}
+			return blocks[i].Updated.After(blocks[j].Updated)
+		}
+		return blocks[i].Score > blocks[j].Score
+	})
+
+	var builder strings.Builder
+	used := 0
+	for _, block := range blocks {
+		entry := block.Value + "\n"
+		if used > 0 && used+len(entry) > maxChars {
+			break
+		}
+		builder.WriteString(entry)
+		used += len(entry)
 	}
 
 	return strings.TrimSpace(builder.String())
@@ -171,6 +264,23 @@ func truncateRunes(value string, maxChars int) string {
 		return value
 	}
 	return string(runes[:maxChars]) + "\n...\n"
+}
+
+func projectContextBudget(maxChars int) int {
+	if maxChars <= 0 {
+		return 0
+	}
+	if maxChars <= 1200 {
+		return maxChars / 3
+	}
+	return min(1600, maxChars/2)
+}
+
+func emptyFallback(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(value)
 }
 
 func min(a, b int) int {
