@@ -7,19 +7,20 @@ import (
 )
 
 var (
-	ErrReviewTaskNotFound   = errors.New("review task not found")
-	ErrCheckpointNotFound   = errors.New("checkpoint not found")
-	ErrCheckpointInvalid    = errors.New("review checkpoint invalid")
-	ErrCheckpointMismatch   = errors.New("review checkpoint mismatch")
-	ErrHumanReviewNotReady  = errors.New("review task is not waiting for human review")
-	ErrReportNotFound       = errors.New("review report not found")
-	ErrReviewSourceMissing  = errors.New("review source content not found")
-	ErrTaskVersionConflict  = errors.New("review task version conflict")
-	ErrTaskAlreadyFinalized = errors.New("review task already finalized")
-	ErrRerunBlocked         = errors.New("review task rerun blocked")
-	ErrAccessDenied         = errors.New("review access denied")
-	ErrScopeSelectionNeeded = errors.New("review scope selection required")
-	ErrScopeNotAllowed      = errors.New("review scope not allowed")
+	ErrReviewTaskNotFound     = errors.New("review task not found")
+	ErrProjectContextNotFound = errors.New("project context not found")
+	ErrCheckpointNotFound     = errors.New("checkpoint not found")
+	ErrCheckpointInvalid      = errors.New("review checkpoint invalid")
+	ErrCheckpointMismatch     = errors.New("review checkpoint mismatch")
+	ErrHumanReviewNotReady    = errors.New("review task is not waiting for human review")
+	ErrReportNotFound         = errors.New("review report not found")
+	ErrReviewSourceMissing    = errors.New("review source content not found")
+	ErrTaskVersionConflict    = errors.New("review task version conflict")
+	ErrTaskAlreadyFinalized   = errors.New("review task already finalized")
+	ErrRerunBlocked           = errors.New("review task rerun blocked")
+	ErrAccessDenied           = errors.New("review access denied")
+	ErrScopeSelectionNeeded   = errors.New("review scope selection required")
+	ErrScopeNotAllowed        = errors.New("review scope not allowed")
 )
 
 type ContractType string
@@ -248,6 +249,8 @@ type ReviewCheckpoint struct {
 type ReviewListFilter struct {
 	Status       TaskStatus   `json:"status"`
 	ContractType ContractType `json:"contract_type"`
+	ContractID   string       `json:"contract_id,omitempty"`
+	ProjectID    string       `json:"project_id,omitempty"`
 	RootTaskID   string       `json:"root_task_id"`
 	ScopeIDs     []string     `json:"scope_ids,omitempty"`
 	Query        string       `json:"query"`
@@ -258,6 +261,9 @@ type ReviewTaskSummary struct {
 	TaskID             string             `json:"task_id"`
 	RootTaskID         string             `json:"root_task_id"`
 	ParentTaskID       string             `json:"parent_task_id,omitempty"`
+	ContractID         string             `json:"contract_id"`
+	ProjectID          string             `json:"project_id,omitempty"`
+	ProjectName        string             `json:"project_name,omitempty"`
 	ScopeID            string             `json:"scope_id,omitempty"`
 	Revision           int                `json:"revision"`
 	Version            int64              `json:"version"`
@@ -271,6 +277,7 @@ type ReviewTaskSummary struct {
 	MediumRiskCount    int                `json:"medium_risk_count"`
 	LowRiskCount       int                `json:"low_risk_count"`
 	ReportSummary      string             `json:"report_summary,omitempty"`
+	ContentExcerpt     string             `json:"content_excerpt,omitempty"`
 	Runtime            ReviewRuntimeState `json:"runtime"`
 	CreatedAt          time.Time          `json:"created_at"`
 	UpdatedAt          time.Time          `json:"updated_at"`
@@ -317,6 +324,28 @@ type ReviewAdminOverview struct {
 	GeneratedAt        time.Time                `json:"generated_at"`
 }
 
+type ProjectContractLink struct {
+	ContractID      string       `json:"contract_id"`
+	TaskID          string       `json:"task_id"`
+	ContractName    string       `json:"contract_name"`
+	ContractType    ContractType `json:"contract_type"`
+	Status          TaskStatus   `json:"status"`
+	CurrentStage    ReviewStage  `json:"current_stage"`
+	HighRiskCount   int          `json:"high_risk_count"`
+	MediumRiskCount int          `json:"medium_risk_count"`
+	LowRiskCount    int          `json:"low_risk_count"`
+	ReportSummary   string       `json:"report_summary,omitempty"`
+	ContentExcerpt  string       `json:"content_excerpt,omitempty"`
+	UpdatedAt       time.Time    `json:"updated_at"`
+}
+
+type ProjectContext struct {
+	ProjectID   string                `json:"project_id"`
+	ProjectName string                `json:"project_name,omitempty"`
+	Contracts   []ProjectContractLink `json:"contracts,omitempty"`
+	GeneratedAt time.Time             `json:"generated_at"`
+}
+
 type TaskEvent struct {
 	Type      TaskEventType     `json:"type"`
 	Stage     ReviewStage       `json:"stage"`
@@ -329,6 +358,9 @@ type ContractReviewTask struct {
 	TaskID           string               `json:"task_id"`
 	RootTaskID       string               `json:"root_task_id"`
 	ParentTaskID     string               `json:"parent_task_id,omitempty"`
+	ContractID       string               `json:"contract_id"`
+	ProjectID        string               `json:"project_id,omitempty"`
+	ProjectName      string               `json:"project_name,omitempty"`
 	ScopeID          string               `json:"scope_id,omitempty"`
 	CreatedBy        string               `json:"created_by,omitempty"`
 	Revision         int                  `json:"revision"`
@@ -349,6 +381,7 @@ type ContractReviewTask struct {
 	Alert            *AlertResult         `json:"alert,omitempty"`
 	HumanDecision    *HumanReviewDecision `json:"human_decision,omitempty"`
 	Report           *ReviewReport        `json:"report,omitempty"`
+	ProjectContext   *ProjectContext      `json:"project_context,omitempty"`
 	Timeline         []TaskEvent          `json:"timeline,omitempty"`
 	LastError        string               `json:"last_error,omitempty"`
 	CreatedAt        time.Time            `json:"created_at"`
@@ -360,6 +393,9 @@ func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 		TaskID:             t.TaskID,
 		RootTaskID:         t.RootTaskID,
 		ParentTaskID:       t.ParentTaskID,
+		ContractID:         t.ContractID,
+		ProjectID:          t.ProjectID,
+		ProjectName:        t.ProjectName,
 		ScopeID:            t.ScopeID,
 		Revision:           t.Revision,
 		Version:            t.Version,
@@ -372,6 +408,7 @@ func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 		Runtime:            ReviewRuntimeStateFromTask(t),
 		CreatedAt:          t.CreatedAt,
 		UpdatedAt:          t.UpdatedAt,
+		ContentExcerpt:     taskContentExcerpt(t.OriginalText),
 	}
 
 	for _, item := range t.RiskItems {
@@ -446,6 +483,8 @@ func (t *ContractReviewTask) AddEvent(eventType TaskEventType, stage ReviewStage
 type CreateReviewRequest struct {
 	ContractName   string       `json:"contract_name"`
 	ContractType   ContractType `json:"contract_type"`
+	ProjectID      string       `json:"project_id,omitempty"`
+	ProjectName    string       `json:"project_name,omitempty"`
 	Content        string       `json:"content"`
 	ScopeID        string       `json:"scope_id,omitempty"`
 	CreatedBy      string       `json:"created_by,omitempty"`
@@ -459,4 +498,18 @@ type ResumeReviewRequest struct {
 	Action         string `json:"action"`
 	Notes          string `json:"notes"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+func taskContentExcerpt(text string) string {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return ""
+	}
+
+	runes := []rune(trimmed)
+	if len(runes) <= 220 {
+		return trimmed
+	}
+
+	return string(runes[:220]) + "..."
 }

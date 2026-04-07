@@ -101,10 +101,35 @@ export interface TaskEvent {
   created_at?: string
 }
 
+export interface ProjectContractLink {
+  contract_id?: string
+  task_id?: string
+  contract_name?: string
+  contract_type?: ContractType
+  status?: TaskStatus
+  current_stage?: ReviewStage
+  high_risk_count?: number
+  medium_risk_count?: number
+  low_risk_count?: number
+  report_summary?: string
+  content_excerpt?: string
+  updated_at?: string
+}
+
+export interface ProjectContext {
+  project_id?: string
+  project_name?: string
+  contracts?: ProjectContractLink[]
+  generated_at?: string
+}
+
 export interface ContractReviewTask {
   task_id?: string
   root_task_id?: string
   parent_task_id?: string
+  contract_id?: string
+  project_id?: string
+  project_name?: string
   scope_id?: string
   created_by?: string
   revision?: number
@@ -125,6 +150,7 @@ export interface ContractReviewTask {
   alert?: AlertResult
   human_decision?: HumanReviewDecision
   report?: ReviewReport
+  project_context?: ProjectContext
   timeline?: TaskEvent[]
   last_error?: string
   created_at?: string
@@ -135,6 +161,9 @@ export interface ReviewTaskSummary {
   task_id: string
   root_task_id?: string
   parent_task_id?: string
+  contract_id?: string
+  project_id?: string
+  project_name?: string
   scope_id?: string
   revision?: number
   version?: number
@@ -148,6 +177,7 @@ export interface ReviewTaskSummary {
   medium_risk_count?: number
   low_risk_count?: number
   report_summary?: string
+  content_excerpt?: string
   runtime?: ReviewRuntimeState
   created_at?: string
   updated_at?: string
@@ -339,6 +369,8 @@ export interface CreateReviewTextSubmission {
   mode: 'text'
   contract_name: string
   contract_type: ContractType
+  project_id?: string
+  project_name?: string
   content: string
 }
 
@@ -346,6 +378,8 @@ export interface CreateReviewFileSubmission {
   mode: 'file'
   contract_name: string
   contract_type: ContractType
+  project_id?: string
+  project_name?: string
   file: File
 }
 
