@@ -1145,3 +1145,17 @@
 - Updated the homepage focus area and the queue page to surface `优先纠偏` and `优先补充` cases ahead of ordinary pending work, even when the API returns a different order.
 - Added focused browser coverage that scrambles queue order and still expects the wrong arbitration case to appear first on both the homepage and queue page.
 - Verified the result with `cd web && npm run build` and `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- queue-page.spec.ts dashboard-priority.spec.ts`.
+
+## README Polish Plan
+
+- [x] Re-check the current root README, Make targets, HTTP examples, and docs entry points before rewriting.
+- [x] Reorganize the root README around a clearer first-screen overview, startup path, workflow summary, and guided navigation.
+- [x] Keep every capability claim aligned with the current repo and documented product boundary.
+- [x] Review the updated README content and confirm referenced commands and paths still exist.
+
+## README Polish Review
+
+- Rewrote the root README into a higher-signal landing page with clearer hierarchy, a concise product summary, a faster startup path, and grouped doc navigation.
+- Added a more polished presentation with top-level badges, a guided quick-start section for both API-only and full workspace use, and a simple workflow summary for first-time readers.
+- Consolidated the most useful Make targets, key API endpoints, example scripts, and repository structure into one place so collaborators can orient themselves without opening multiple files first.
+- Kept advanced deployment and provider details in a collapsed section so the README remains readable while still surfacing the important configuration boundaries.
