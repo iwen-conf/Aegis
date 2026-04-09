@@ -93,7 +93,8 @@ func readPromptSettingsFile(path string) (domain.PromptSettings, bool, error) {
 	}
 
 	normalized, err := normalizeAndValidatePromptSettings(domain.PromptSettingsInput{
-		Profiles: settings.Profiles,
+		Profiles:    settings.Profiles,
+		Arbitration: settings.Arbitration,
 	})
 	if err != nil {
 		return domain.PromptSettings{}, false, err
@@ -179,8 +180,19 @@ func normalizeAndValidatePromptSettings(input domain.PromptSettingsInput) (domai
 		}
 	}
 
+	if normalized.Arbitration == nil {
+		return domain.PromptSettings{}, errors.New("提示词配置缺少仲裁专家。")
+	}
+	if normalized.Arbitration.SystemPrompt == "" {
+		return domain.PromptSettings{}, errors.New("仲裁专家必须填写系统提示词。")
+	}
+	if normalized.Arbitration.ReviewInstructions == "" {
+		return domain.PromptSettings{}, errors.New("仲裁专家必须填写审查要求。")
+	}
+
 	return domain.PromptSettings{
-		Profiles: normalized.Profiles,
+		Profiles:    normalized.Profiles,
+		Arbitration: normalized.Arbitration,
 	}, nil
 }
 
@@ -194,5 +206,9 @@ func clonePromptSettings(settings domain.PromptSettings) domain.PromptSettings {
 
 	cloned.Profiles = make([]domain.PromptProfile, len(settings.Profiles))
 	copy(cloned.Profiles, settings.Profiles)
+	if settings.Arbitration != nil {
+		profile := *settings.Arbitration
+		cloned.Arbitration = &profile
+	}
 	return cloned
 }

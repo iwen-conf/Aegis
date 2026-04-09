@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import {
   ElButton,
   ElInput,
@@ -19,6 +20,19 @@ const reviewStatusOptions = [
   { label: '已完成', value: 'completed' },
   { label: '未完成', value: 'failed' },
 ] as const
+
+function resetFilters() {
+  workspace.reviewFilters.q = ''
+  workspace.reviewFilters.status = undefined
+  workspace.reviewFilters.arbitrationOnly = false
+  workspace.reviewFilters.projectId = ''
+  workspace.reviewFilters.contractId = ''
+  void workspace.loadReviewList()
+}
+
+onMounted(() => {
+  void workspace.loadReviewList()
+})
 </script>
 
 <template>
@@ -42,16 +56,17 @@ const reviewStatusOptions = [
 
     <SectionPanel
       title="合同"
-      description="按名称或状态筛选。"
+      description="按名称、状态或编号筛选。"
     >
       <template #actions>
         <ElInput
           v-model="workspace.reviewFilters.q"
+          data-testid="contracts-query-filter"
           placeholder="搜索合同名称"
           :clearable="true"
           size="small"
           class="!w-full md:!w-[200px]"
-          @keyup.enter="workspace.loadHealthAndRecentTasks"
+          @keyup.enter="workspace.loadReviewList"
         >
           <template #prefix>
             <AppIcon name="search" class="h-3.5 w-3.5" />
@@ -59,6 +74,7 @@ const reviewStatusOptions = [
         </ElInput>
         <ElSelect
           v-model="workspace.reviewFilters.status"
+          data-testid="contracts-status-filter"
           :clearable="true"
           placeholder="全部状态"
           size="small"
@@ -71,15 +87,44 @@ const reviewStatusOptions = [
             :value="option.value"
           />
         </ElSelect>
-        <ElButton size="small" @click="workspace.loadHealthAndRecentTasks">
+        <ElInput
+          v-model="workspace.reviewFilters.projectId"
+          data-testid="contracts-project-filter"
+          placeholder="项目编号"
+          :clearable="true"
+          size="small"
+          class="!w-full md:!w-[220px]"
+          @keyup.enter="workspace.loadReviewList"
+        />
+        <ElInput
+          v-model="workspace.reviewFilters.contractId"
+          data-testid="contracts-contract-filter"
+          placeholder="合同编号"
+          :clearable="true"
+          size="small"
+          class="!w-full md:!w-[220px]"
+          @keyup.enter="workspace.loadReviewList"
+        />
+        <ElButton
+          size="small"
+          data-testid="contracts-arbitration-filter"
+          :type="workspace.reviewFilters.arbitrationOnly ? 'primary' : 'default'"
+          @click="workspace.reviewFilters.arbitrationOnly = !workspace.reviewFilters.arbitrationOnly"
+        >
+          仅看仲裁
+        </ElButton>
+        <ElButton size="small" data-testid="contracts-search-button" @click="workspace.loadReviewList">
           <AppIcon name="refresh" class="mr-1 h-3 w-3" />
-          刷新
+          查询
+        </ElButton>
+        <ElButton size="small" data-testid="contracts-reset-button" @click="resetFilters">
+          清空
         </ElButton>
       </template>
 
       <TaskTable
-        :items="workspace.recentTasks.value"
-        :loading="workspace.loading.recent || workspace.loading.workspace"
+        :items="workspace.reviewListItems.value"
+        :loading="workspace.loading.reviewList || workspace.loading.workspace"
         empty-description="当前没有合同记录。"
         :on-open-task="workspace.openTaskDetail"
       />

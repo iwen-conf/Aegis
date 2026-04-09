@@ -207,9 +207,12 @@ func TestOpenAIReviewerRunsToolCapableAgentAndParsesJSON(t *testing.T) {
 
 	library := retriever.NewLibrary()
 	reviewer := NewReviewer(Config{
-		BaseURL:                  server.URL,
-		APIKey:                   "test-key",
-		Model:                    "test-model",
+		DefaultProfile: domain.LLMProfile{
+			Provider: domain.LLMProviderOpenAICompatible,
+			BaseURL:  server.URL,
+			APIKey:   "test-key",
+			Model:    "test-model",
+		},
 		Timeout:                  5 * time.Second,
 		Clauses:                  library,
 		Precedents:               library,
@@ -248,6 +251,112 @@ func TestOpenAIReviewerRunsToolCapableAgentAndParsesJSON(t *testing.T) {
 	}
 }
 
+func TestOpenAIReviewerUsesAgentSpecificModelOverrides(t *testing.T) {
+	modelCalls := make(map[string]int)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+
+		var request struct {
+			Model    string `json:"model"`
+			Messages []struct {
+				Role string `json:"role"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+
+		modelCalls[request.Model]++
+
+		hasToolMessage := false
+		for _, message := range request.Messages {
+			if message.Role == "tool" {
+				hasToolMessage = true
+				break
+			}
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		if !hasToolMessage {
+			_, _ = w.Write([]byte(`{
+				"choices": [{
+					"message": {
+						"role": "assistant",
+						"content": "",
+						"tool_calls": [{
+							"id": "lookup_1",
+							"type": "function",
+							"function": {
+								"name": "knowledge_lookup",
+								"arguments": "{\"topic\":\"付款节点\"}"
+							}
+						}]
+					}
+				}]
+			}`))
+			return
+		}
+
+		_, _ = w.Write([]byte(`{
+			"choices": [{
+				"message": {
+					"role": "assistant",
+					"content": "{\"summary\":\"已完成审查。\",\"risk_items\":[]}"
+				}
+			}]
+		}`))
+	}))
+	defer server.Close()
+
+	library := retriever.NewLibrary()
+	reviewer := NewReviewer(Config{
+		DefaultProfile: domain.LLMProfile{
+			Provider: domain.LLMProviderOpenAICompatible,
+			BaseURL:  server.URL,
+			APIKey:   "test-key",
+			Model:    "gpt-default",
+		},
+		AgentProfiles: map[domain.SpecialistAgent]domain.LLMProfile{
+			domain.SpecialistAgentFinance: {
+				Provider: domain.LLMProviderOpenAICompatible,
+				BaseURL:  server.URL,
+				APIKey:   "test-key",
+				Model:    "grok-finance",
+			},
+		},
+		Timeout:           5 * time.Second,
+		Clauses:           library,
+		Precedents:        library,
+		Prompts:           stubPromptSettingsReader{},
+		RetryMaxAttempts:  1,
+		RequestsPerSecond: 100,
+	})
+
+	task := &domain.ContractReviewTask{
+		TaskID:       "task_001",
+		ContractName: "测试合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		OriginalText: "付款安排按里程碑执行。",
+	}
+
+	if _, err := reviewer.Review(context.Background(), task, domain.SpecialistAgentFinance); err != nil {
+		t.Fatalf("finance review returned error: %v", err)
+	}
+	if _, err := reviewer.Review(context.Background(), task, domain.SpecialistAgentLegal); err != nil {
+		t.Fatalf("legal review returned error: %v", err)
+	}
+
+	if modelCalls["grok-finance"] == 0 {
+		t.Fatal("expected finance review to use the finance-specific model")
+	}
+	if modelCalls["gpt-default"] == 0 {
+		t.Fatal("expected legal review to fall back to the default model")
+	}
+}
+
 func TestOpenAIReviewerFallsBackInsteadOfFailingTask(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "temporary failure", http.StatusServiceUnavailable)
@@ -256,9 +365,12 @@ func TestOpenAIReviewerFallsBackInsteadOfFailingTask(t *testing.T) {
 
 	library := retriever.NewLibrary()
 	reviewer := NewReviewer(Config{
-		BaseURL:           server.URL,
-		APIKey:            "test-key",
-		Model:             "test-model",
+		DefaultProfile: domain.LLMProfile{
+			Provider: domain.LLMProviderOpenAICompatible,
+			BaseURL:  server.URL,
+			APIKey:   "test-key",
+			Model:    "test-model",
+		},
 		Timeout:           5 * time.Second,
 		Clauses:           library,
 		Precedents:        library,

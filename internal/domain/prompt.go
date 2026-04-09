@@ -18,12 +18,14 @@ type PromptProfile struct {
 }
 
 type PromptSettings struct {
-	Profiles  []PromptProfile `json:"profiles"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	Profiles    []PromptProfile `json:"profiles"`
+	Arbitration *PromptProfile  `json:"arbitration,omitempty"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
 type PromptSettingsInput struct {
-	Profiles []PromptProfile `json:"profiles"`
+	Profiles    []PromptProfile `json:"profiles"`
+	Arbitration *PromptProfile  `json:"arbitration,omitempty"`
 }
 
 func (s PromptSettings) ProfileForAgent(agent SpecialistAgent) (PromptProfile, bool) {
@@ -35,6 +37,19 @@ func (s PromptSettings) ProfileForAgent(agent SpecialistAgent) (PromptProfile, b
 	return PromptProfile{}, false
 }
 
+func (s PromptSettings) ArbitrationProfile() (PromptProfile, bool) {
+	if s.Arbitration == nil {
+		return PromptProfile{}, false
+	}
+
+	profile := NormalizePromptProfile(*s.Arbitration)
+	profile.Agent = SpecialistAgentSystem
+	if strings.TrimSpace(profile.Label) == "" {
+		profile.Label = "仲裁专家"
+	}
+	return profile, true
+}
+
 func PromptLabel(agent SpecialistAgent) string {
 	switch agent {
 	case SpecialistAgentLegal:
@@ -43,6 +58,8 @@ func PromptLabel(agent SpecialistAgent) string {
 		return "财务专家"
 	case SpecialistAgentBiz:
 		return "商务专家"
+	case SpecialistAgentSystem:
+		return "仲裁专家"
 	default:
 		return "审查专家"
 	}
@@ -75,6 +92,14 @@ func NormalizePromptSettings(input PromptSettingsInput) PromptSettingsInput {
 	}
 	for _, profile := range input.Profiles {
 		normalized.Profiles = append(normalized.Profiles, NormalizePromptProfile(profile))
+	}
+	if input.Arbitration != nil {
+		profile := NormalizePromptProfile(*input.Arbitration)
+		profile.Agent = SpecialistAgentSystem
+		if strings.TrimSpace(profile.Label) == "" {
+			profile.Label = "仲裁专家"
+		}
+		normalized.Arbitration = &profile
 	}
 	return normalized
 }

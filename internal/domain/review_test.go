@@ -12,12 +12,18 @@ func TestNormalizeHelpersAndTaskSummary(t *testing.T) {
 	if NormalizeReportFormat("md") != ReportFormatMarkdown {
 		t.Fatal("expected markdown format normalization")
 	}
+	if NormalizeArbitrationFeedback("wrong") != ArbitrationFeedbackWrong {
+		t.Fatal("expected arbitration feedback normalization")
+	}
 
 	task := &ContractReviewTask{
 		TaskID:       "task_001",
 		ContractName: "测试合同",
 		Status:       TaskStatusAwaitingHumanReview,
 		CheckpointID: "checkpoint_001",
+		HumanDecision: &HumanReviewDecision{
+			ArbitrationFeedback: ArbitrationFeedbackCorrect,
+		},
 		RiskItems: []RiskItem{
 			{RiskLevel: RiskLevelHigh},
 			{RiskLevel: RiskLevelMedium},
@@ -29,6 +35,9 @@ func TestNormalizeHelpersAndTaskSummary(t *testing.T) {
 	summary := task.Summary()
 	if summary.HighRiskCount != 1 || summary.MediumRiskCount != 1 || summary.LowRiskCount != 1 {
 		t.Fatalf("unexpected summary counts: %#v", summary)
+	}
+	if summary.ArbitrationFeedback != ArbitrationFeedbackCorrect {
+		t.Fatalf("expected arbitration feedback in summary, got %q", summary.ArbitrationFeedback)
 	}
 	runtime := ReviewRuntimeStateFromTask(task)
 	if runtime.ResumeAction != ResumeActionSubmitHumanReview {

@@ -28,6 +28,12 @@ const router = createRouter({
       meta: { title: '待处理', icon: 'warn-triangle' as const },
     },
     {
+      path: '/arbitration',
+      name: 'arbitration',
+      component: () => import('@/pages/ArbitrationPage.vue'),
+      meta: { title: '仲裁工作台', icon: 'tickets' as const },
+    },
+    {
       path: '/knowledge',
       name: 'knowledge',
       component: () => import('@/pages/KnowledgePage.vue'),

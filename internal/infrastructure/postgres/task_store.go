@@ -170,6 +170,16 @@ WHERE 1 = 1`
 		args = append(args, filter.ContractType)
 		index++
 	}
+	if filter.ArbitrationApplied != nil {
+		query += fmt.Sprintf(" AND COALESCE((payload->'report'->>'arbitration_applied')::boolean, false) = $%d", index)
+		args = append(args, *filter.ArbitrationApplied)
+		index++
+	}
+	if filter.ArbitrationFeedback != "" {
+		query += fmt.Sprintf(" AND COALESCE(payload->'human_decision'->>'arbitration_feedback', payload->'report'->>'arbitration_feedback', '') = $%d", index)
+		args = append(args, filter.ArbitrationFeedback)
+		index++
+	}
 	if filter.ContractID != "" {
 		query += fmt.Sprintf(" AND COALESCE(NULLIF(payload->>'contract_id', ''), task_id) = $%d", index)
 		args = append(args, filter.ContractID)

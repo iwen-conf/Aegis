@@ -28,6 +28,44 @@ test.beforeAll(async () => {
       return
     }
 
+    if (req.method === 'GET' && url.pathname === '/anthropic/models') {
+      if (req.headers['x-api-key'] !== 'anthropic-key') {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'invalid x-api-key' } }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ data: [{ id: 'claude-haiku-test' }, { id: 'claude-sonnet-test' }] }))
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/gemini/models') {
+      if (req.headers['x-goog-api-key'] !== 'gemini-key') {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'invalid google api key' } }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        models: [
+          { name: 'models/gemini-2.5-pro', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+        ],
+      }))
+      return
+    }
+
+    if (req.method === 'GET' && url.pathname === '/xai/models') {
+      if (req.headers.authorization !== 'Bearer xai-key') {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'invalid xai key' } }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ data: [{ id: 'grok-4-fast' }, { id: 'grok-4' }] }))
+      return
+    }
+
     if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({
@@ -89,14 +127,18 @@ test('can fetch model options and save external model settings', async ({ page, 
   await expect(page).toHaveURL(/\/settings$/)
   await page.getByTestId('settings-tab-llm').click()
 
-  await expect(page.getByText('当前服务端使用内置审查模式。')).toBeVisible()
+  await expect(page.getByText('当前使用内置审查。', { exact: true })).toBeVisible()
 
-  await page.getByTestId('llm-provider-field').click()
-  await page.getByText('OpenAI 兼容服务', { exact: true }).click()
+  await page.getByTestId('llm-provider-option-openai_compatible').click()
 
   await page.locator('[data-testid="llm-base-url-field"] input').fill(mockBaseUrl)
   await page.locator('[data-testid="llm-api-key-field"] input').fill('demo-key')
   await page.getByTestId('fetch-llm-models').click()
+  await page.getByTestId('llm-agent-profile-field-finance').locator('.el-switch').click()
+  await page.getByTestId('llm-agent-profile-field-finance').getByPlaceholder('如 https://api.openai.com/v1').fill(mockBaseUrl)
+  await page.getByTestId('llm-agent-profile-field-finance').getByPlaceholder('留空沿用该专家已保存密钥').fill('finance-key')
+  await page.getByTestId('llm-agent-profile-field-finance').getByRole('button', { name: '读取' }).click()
+  await page.getByTestId('llm-agent-model-option-finance-mock-gpt-2').click()
 
   await expect(page.getByTestId('save-llm-settings')).toBeEnabled()
 
@@ -116,7 +158,163 @@ test('can fetch model options and save external model settings', async ({ page, 
   expect(payload.data.provider).toBe('openai_compatible')
   expect(payload.data.base_url).toBe(mockBaseUrl)
   expect(payload.data.model).toBe('mock-gpt-1')
+  expect(payload.data.agent_profiles.finance.model).toBe('mock-gpt-2')
+  expect(payload.data.agent_profiles.finance.base_url).toBe(mockBaseUrl)
   expect(payload.data.api_key_configured).toBe(true)
+})
+
+test('can save anthropic specialist profile', async ({ page, request }) => {
+  await page.goto('/')
+  await page.getByTestId('open-settings').click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.getByTestId('settings-tab-llm').click()
+
+  await page.getByTestId('llm-provider-option-openai_compatible').click()
+  await page.locator('[data-testid="llm-base-url-field"] input').fill(mockBaseUrl)
+  await page.locator('[data-testid="llm-api-key-field"] input').fill('demo-key')
+  await page.getByTestId('fetch-llm-models').click()
+
+  await page.getByTestId('llm-agent-profile-field-legal').locator('.el-switch').click()
+  await page.getByTestId('llm-agent-provider-legal-anthropic').click()
+  await page.getByTestId('llm-agent-profile-field-legal').getByPlaceholder('如 https://api.openai.com/v1').fill('http://127.0.0.1:18080/anthropic')
+  await page.getByTestId('llm-agent-profile-field-legal').getByPlaceholder('留空沿用该专家已保存密钥').fill('anthropic-key')
+  await page.getByTestId('llm-agent-model-legal').fill('claude-haiku-test')
+
+  const saveResponsePromise = page.waitForResponse((response) => {
+    return response.request().method() === 'PUT' && response.url().endsWith('/v1/admin/settings/llm')
+  })
+  await page.getByTestId('save-llm-settings').click()
+  const saveResponse = await saveResponsePromise
+  expect(saveResponse.ok()).toBeTruthy()
+
+  const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`, {
+    headers: authHeaders,
+  })
+  expect(response.ok()).toBeTruthy()
+  const payload = await response.json()
+
+  expect(payload.data.agent_profiles.legal.provider).toBe('anthropic')
+  expect(payload.data.agent_profiles.legal.model).toBe('claude-haiku-test')
+})
+
+test('can save gemini specialist profile', async ({ page, request }) => {
+  await page.goto('/')
+  await page.getByTestId('open-settings').click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.getByTestId('settings-tab-llm').click()
+
+  await page.getByTestId('llm-provider-option-openai_compatible').click()
+  await page.locator('[data-testid="llm-base-url-field"] input').fill(mockBaseUrl)
+  await page.locator('[data-testid="llm-api-key-field"] input').fill('demo-key')
+  await page.getByTestId('fetch-llm-models').click()
+
+  await page.getByTestId('llm-agent-profile-field-finance').locator('.el-switch').click()
+  await page.getByTestId('llm-agent-provider-finance-gemini').click()
+  await page.getByTestId('llm-agent-profile-field-finance').getByPlaceholder('如 https://api.openai.com/v1').fill('http://127.0.0.1:18080/gemini')
+  await page.getByTestId('llm-agent-profile-field-finance').getByPlaceholder('留空沿用该专家已保存密钥').fill('gemini-key')
+  await page.getByTestId('llm-agent-model-finance').fill('gemini-2.5-pro')
+
+  const saveResponsePromise = page.waitForResponse((response) => {
+    return response.request().method() === 'PUT' && response.url().endsWith('/v1/admin/settings/llm')
+  })
+  await page.getByTestId('save-llm-settings').click()
+  const saveResponse = await saveResponsePromise
+  expect(saveResponse.ok()).toBeTruthy()
+
+  const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`, {
+    headers: authHeaders,
+  })
+  expect(response.ok()).toBeTruthy()
+  const payload = await response.json()
+
+  expect(payload.data.agent_profiles.finance.provider).toBe('gemini')
+  expect(payload.data.agent_profiles.finance.model).toBe('gemini-2.5-pro')
+})
+
+test('can save xai specialist profile', async ({ page, request }) => {
+  await page.goto('/')
+  await page.getByTestId('open-settings').click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.getByTestId('settings-tab-llm').click()
+
+  await page.getByTestId('llm-provider-option-openai_compatible').click()
+  await page.locator('[data-testid="llm-base-url-field"] input').fill(mockBaseUrl)
+  await page.locator('[data-testid="llm-api-key-field"] input').fill('demo-key')
+  await page.getByTestId('fetch-llm-models').click()
+
+  await page.getByTestId('llm-agent-profile-field-business').locator('.el-switch').click()
+  await page.getByTestId('llm-agent-provider-business-xai').click()
+  await page.getByTestId('llm-agent-profile-field-business').getByPlaceholder('如 https://api.openai.com/v1').fill('http://127.0.0.1:18080/xai')
+  await page.getByTestId('llm-agent-profile-field-business').getByPlaceholder('留空沿用该专家已保存密钥').fill('xai-key')
+  await page.getByTestId('llm-agent-model-business').fill('grok-4')
+
+  const saveResponsePromise = page.waitForResponse((response) => {
+    return response.request().method() === 'PUT' && response.url().endsWith('/v1/admin/settings/llm')
+  })
+  await page.getByTestId('save-llm-settings').click()
+  const saveResponse = await saveResponsePromise
+  expect(saveResponse.ok()).toBeTruthy()
+
+  const response = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`, {
+    headers: authHeaders,
+  })
+  expect(response.ok()).toBeTruthy()
+  const payload = await response.json()
+
+  expect(payload.data.agent_profiles.business.provider).toBe('xai')
+  expect(payload.data.agent_profiles.business.model).toBe('grok-4')
+})
+
+test('can save arbitration profile and prompt settings', async ({ page, request }) => {
+  await page.goto('/')
+  await page.getByTestId('open-settings').click()
+  await expect(page).toHaveURL(/\/settings$/)
+  await page.getByTestId('settings-tab-llm').click()
+
+  await page.getByTestId('llm-provider-option-openai_compatible').click()
+  await page.locator('[data-testid="llm-base-url-field"] input').fill(mockBaseUrl)
+  await page.locator('[data-testid="llm-api-key-field"] input').fill('demo-key')
+  await page.getByTestId('fetch-llm-models').click()
+
+  await page.getByTestId('llm-arbitration-profile-field').locator('.el-switch input').check({ force: true })
+  await expect(page.getByTestId('llm-arbitration-provider-anthropic')).toBeVisible()
+  await page.getByTestId('llm-arbitration-provider-anthropic').click()
+  await page.getByTestId('llm-arbitration-profile-field').getByPlaceholder('如 https://api.openai.com/v1').fill('http://127.0.0.1:18080/anthropic')
+  await page.getByTestId('llm-arbitration-profile-field').getByPlaceholder('留空沿用已保存密钥').fill('arbiter-key')
+  await page.getByTestId('llm-arbitration-model').fill('claude-arbiter-test')
+
+  const saveLLMResponsePromise = page.waitForResponse((response) => {
+    return response.request().method() === 'PUT' && response.url().endsWith('/v1/admin/settings/llm')
+  })
+  await page.getByTestId('save-llm-settings').click()
+  const saveLLMResponse = await saveLLMResponsePromise
+  expect(saveLLMResponse.ok()).toBeTruthy()
+
+  const llmResponse = await request.get(`${apiBaseUrl}/v1/admin/settings/llm`, {
+    headers: authHeaders,
+  })
+  expect(llmResponse.ok()).toBeTruthy()
+  const llmPayload = await llmResponse.json()
+  expect(llmPayload.data.arbitration_profile.provider).toBe('anthropic')
+  expect(llmPayload.data.arbitration_profile.model).toBe('claude-arbiter-test')
+
+  await page.getByTestId('settings-tab-prompts').click()
+  await page.getByTestId('arbitration-system-prompt').fill('你是仲裁专家，需要识别跨专家冲突并给出最终裁决。')
+  await page.getByTestId('arbitration-review-instructions').fill('优先识别付款、交付、归属和责任边界之间的冲突，并明确是否需要人工介入。')
+
+  const savePromptResponsePromise = page.waitForResponse((response) => {
+    return response.request().method() === 'PUT' && response.url().endsWith('/v1/admin/settings/prompts')
+  })
+  await page.getByRole('button', { name: '保存' }).click()
+  const savePromptResponse = await savePromptResponsePromise
+  expect(savePromptResponse.ok()).toBeTruthy()
+
+  const promptResponse = await request.get(`${apiBaseUrl}/v1/admin/settings/prompts`, {
+    headers: authHeaders,
+  })
+  expect(promptResponse.ok()).toBeTruthy()
+  const promptPayload = await promptResponse.json()
+  expect(promptPayload.data.arbitration.system_prompt).toBe('你是仲裁专家，需要识别跨专家冲突并给出最终裁决。')
 })
 
 test('can clear a saved access key while staying on the built-in reviewer', async ({ page, request }) => {
@@ -132,7 +330,7 @@ test('can clear a saved access key while staying on the built-in reviewer', asyn
   await expect(page).toHaveURL(/\/settings$/)
   await page.getByTestId('settings-tab-llm').click()
 
-  await expect(page.getByText('当前服务端使用内置审查模式，但仍保留了一份已保存的外部访问密钥。')).toBeVisible()
+  await expect(page.getByText('当前使用内置审查，仍保留默认外部密钥。')).toBeVisible()
   await expect(page.getByTestId('clear-llm-api-key')).toBeEnabled()
 
   const clearResponsePromise = page.waitForResponse((response) => {

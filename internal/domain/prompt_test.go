@@ -29,4 +29,21 @@ func TestPromptSettingsHelpers(t *testing.T) {
 	if profile.Agent != SpecialistAgentBiz {
 		t.Fatalf("expected business profile, got %q", profile.Agent)
 	}
+
+	settings.Arbitration = &PromptProfile{
+		Agent:              SpecialistAgentSystem,
+		SystemPrompt:       "  仲裁口径  ",
+		ReviewInstructions: "  审查跨域冲突  ",
+		ToolRequirements:   "  只基于现有结论  ",
+	}
+	arbitrationProfile, ok := settings.ArbitrationProfile()
+	if !ok {
+		t.Fatal("expected arbitration profile lookup to succeed")
+	}
+	if arbitrationProfile.Agent != SpecialistAgentSystem {
+		t.Fatalf("expected arbitration profile to normalize to system, got %q", arbitrationProfile.Agent)
+	}
+	if arbitrationProfile.Label != "仲裁专家" {
+		t.Fatalf("expected arbitration label, got %q", arbitrationProfile.Label)
+	}
 }

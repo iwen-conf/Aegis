@@ -90,9 +90,17 @@ func (s *stubRetrieverSettingsService) ListQdrantCollections(_ context.Context, 
 func TestHandleGetLLMSettingsReturnsCurrentSettings(t *testing.T) {
 	handler := NewHandler(observability.NewLogger(), nil, nil, nil, &stubLLMSettingsService{
 		current: domain.LLMSettingsView{
-			Provider:         domain.LLMProviderOpenAICompatible,
-			BaseURL:          "https://example.com/v1",
-			Model:            "gpt-test",
+			Provider: domain.LLMProviderOpenAICompatible,
+			BaseURL:  "https://example.com/v1",
+			Model:    "gpt-test",
+			AgentProfiles: map[domain.SpecialistAgent]domain.LLMProfileView{
+				domain.SpecialistAgentFinance: {
+					Provider:         domain.LLMProviderOpenAICompatible,
+					BaseURL:          "https://finance.example/v1",
+					Model:            "grok-finance",
+					APIKeyConfigured: true,
+				},
+			},
 			APIKeyConfigured: true,
 		},
 	}, nil, nil, AuthConfig{})
@@ -112,14 +120,25 @@ func TestHandleGetLLMSettingsReturnsCurrentSettings(t *testing.T) {
 	if response.Data.Model != "gpt-test" {
 		t.Fatalf("expected model gpt-test, got %q", response.Data.Model)
 	}
+	if got := response.Data.AgentProfiles[domain.SpecialistAgentFinance].Model; got != "grok-finance" {
+		t.Fatalf("expected finance agent model, got %q", got)
+	}
 }
 
 func TestHandleSaveLLMSettingsPassesAPIKeyFlags(t *testing.T) {
 	service := &stubLLMSettingsService{
 		saved: domain.LLMSettingsView{
-			Provider:         domain.LLMProviderOpenAICompatible,
-			BaseURL:          "https://example.com/v1",
-			Model:            "gpt-test",
+			Provider: domain.LLMProviderOpenAICompatible,
+			BaseURL:  "https://example.com/v1",
+			Model:    "gpt-test",
+			AgentProfiles: map[domain.SpecialistAgent]domain.LLMProfileView{
+				domain.SpecialistAgentLegal: {
+					Provider:         domain.LLMProviderOpenAICompatible,
+					BaseURL:          "https://legal.example/v1",
+					Model:            "gpt-legal",
+					APIKeyConfigured: true,
+				},
+			},
 			APIKeyConfigured: true,
 		},
 	}
@@ -129,6 +148,7 @@ func TestHandleSaveLLMSettingsPassesAPIKeyFlags(t *testing.T) {
 		"provider":"openai_compatible",
 		"base_url":"https://example.com/v1",
 		"model":"gpt-test",
+		"agent_profiles":{"legal":{"provider":"openai_compatible","base_url":"https://legal.example/v1","model":"gpt-legal","keep_existing_api_key":true}},
 		"keep_existing_api_key":true
 	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
 
@@ -137,6 +157,9 @@ func TestHandleSaveLLMSettingsPassesAPIKeyFlags(t *testing.T) {
 	}
 	if !service.lastInput.KeepExistingAPIKey {
 		t.Fatal("expected keep_existing_api_key to be forwarded")
+	}
+	if got := service.lastInput.AgentProfiles[domain.SpecialistAgentLegal].Model; got != "gpt-legal" {
+		t.Fatalf("expected agent profile to be forwarded, got %q", got)
 	}
 }
 

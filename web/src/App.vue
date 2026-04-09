@@ -21,6 +21,7 @@ const sidebarItems = [
   { routeName: 'submit', icon: 'upload' as const, label: '提交合同' },
   { routeName: 'contracts', icon: 'document' as const, label: '合同列表' },
   { routeName: 'queue', icon: 'warn-triangle' as const, label: '待处理' },
+  { routeName: 'arbitration', icon: 'tickets' as const, label: '仲裁工作台' },
   { routeName: 'knowledge', icon: 'reading' as const, label: '知识库' },
   { routeName: 'settings', icon: 'setting' as const, label: '系统设置' },
 ]

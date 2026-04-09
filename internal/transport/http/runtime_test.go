@@ -155,6 +155,49 @@ func TestResumeReviewReturnsRuntimeEnvelope(t *testing.T) {
 	}
 }
 
+func TestResumeReviewRejectsMissingArbitrationFeedback(t *testing.T) {
+	taskStore := memory.NewTaskStore()
+	reviewService := service.NewReviewService(&stubReviewWorkflow{}, taskStore, memory.NewIdempotencyStore(), reporter.NewBuilder())
+	handler := NewHandler(
+		observability.NewLogger(),
+		reviewService,
+		adkrunner.NewReviewRunner(reviewService),
+		service.NewKnowledgeService(retriever.NewLibrary()),
+		nil,
+		nil,
+		nil,
+		AuthConfig{},
+	)
+
+	task := &domain.ContractReviewTask{
+		TaskID:       "review_http_arbitration_feedback",
+		RootTaskID:   "review_http_arbitration_feedback",
+		ContractID:   "contract_http_arbitration_feedback",
+		Revision:     1,
+		ContractName: "仲裁待确认合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Status:       domain.TaskStatusAwaitingHumanReview,
+		CurrentStage: domain.StageHumanReview,
+		CheckpointID: "review:v1:review_http_arbitration_feedback:r1:human_review",
+		Report: &domain.ReviewReport{
+			ArbitrationApplied: true,
+		},
+	}
+	if err := taskStore.Save(context.Background(), task); err != nil {
+		t.Fatalf("tasks.Save returned error: %v", err)
+	}
+
+	resp := performRequest(t, handler.Routes(), stdhttp.MethodPost, "/v1/reviews/"+task.TaskID+"/resume", `{
+		"reviewer":"法务负责人",
+		"action":"needs_changes",
+		"notes":"请重新确认付款与交付条款。"
+	}`, ut.Header{Key: "Content-Type", Value: "application/json"})
+
+	if resp.StatusCode() != stdhttp.StatusBadRequest {
+		t.Fatalf("expected status 400, got %d", resp.StatusCode())
+	}
+}
+
 func TestReviewRoutesRejectMissingTokenWhenConfigured(t *testing.T) {
 	handler, _ := newTestHandler(t, testAuthConfig("secret", domain.AuthRoleSubmitter))
 
@@ -287,6 +330,7 @@ func newTestHandler(t *testing.T, authConfig AuthConfig) (*Handler, *service.Rev
 		parser.NewTextParser(),
 		rules.NewEvaluator(),
 		specialistReviewer,
+		nil,
 		alert.NewDispatcher(),
 		reporter.NewBuilder(),
 		taskStore,

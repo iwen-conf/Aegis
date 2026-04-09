@@ -191,16 +191,19 @@ onMounted(() => {
               <div class="app-form-grid-two lg:grid-cols-2">
                 <label class="space-y-1.5" data-testid="llm-provider-field">
                   <span class="field-label">模型接入方式</span>
-                  <ElSelect
-                    v-model="workspace.llmSettings.provider"
-                    data-testid="llm-provider"
-                    class="w-full"
-                    size="small"
-                    :loading="workspace.loading.settings"
-                  >
-                    <ElOption label="内置审查" value="rulebased" />
-                    <ElOption label="OpenAI 兼容服务" value="openai_compatible" />
-                  </ElSelect>
+                  <div class="provider-picker" data-testid="llm-provider">
+                    <button
+                      v-for="option in workspace.llmProviderOptions"
+                      :key="option.value"
+                      type="button"
+                      class="provider-picker-option"
+                      :class="{ 'provider-picker-option-active': workspace.llmSettings.provider === option.value }"
+                      :data-testid="`llm-provider-option-${option.value}`"
+                      @click="workspace.llmSettings.provider = option.value"
+                    >
+                      {{ option.label }}
+                    </button>
+                  </div>
                 </label>
 
                 <label class="space-y-1.5" data-testid="llm-base-url-field">
@@ -236,7 +239,7 @@ onMounted(() => {
                 </label>
 
                 <label class="space-y-1.5" data-testid="llm-model-field">
-                  <span class="field-label">模型名称</span>
+                  <span class="field-label">默认模型</span>
                   <ElSelect
                     v-model="workspace.llmSettings.model"
                     data-testid="llm-model"
@@ -259,8 +262,254 @@ onMounted(() => {
                 </label>
               </div>
 
+              <div class="space-y-3 rounded-[var(--radius-sm)] border border-[var(--app-line)] bg-white/70 px-4 py-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="field-label">专家独立档案</p>
+                  <span class="text-[11px] text-[var(--app-muted)]">
+                    关闭时沿用默认档案
+                  </span>
+                </div>
+
+                <div class="grid gap-4">
+                  <div
+                    v-for="item in workspace.specialistLLMAgentOptions"
+                    :key="item.agent"
+                    class="space-y-4 rounded-[var(--radius-sm)] border border-[var(--app-line)] bg-[var(--app-surface)] px-4 py-4"
+                    :data-testid="`llm-agent-profile-field-${item.agent}`"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p class="field-label">{{ item.label }}</p>
+                        <p class="mt-1 text-sm text-[var(--app-muted)]">
+                          {{ workspace.llmSettings.agentProfiles[item.agent].enabled ? '当前使用独立档案。' : '当前沿用默认档案。' }}
+                        </p>
+                      </div>
+                      <ElSwitch
+                        :model-value="workspace.llmSettings.agentProfiles[item.agent].enabled"
+                        :active-text="workspace.llmSettings.agentProfiles[item.agent].enabled ? '已启用' : '未启用'"
+                        @change="workspace.setLLMAgentProfileEnabled(item.agent, Boolean($event))"
+                      />
+                    </div>
+
+                    <template v-if="workspace.llmSettings.agentProfiles[item.agent].enabled">
+                      <div class="flex flex-wrap items-center justify-end gap-2">
+                        <span
+                          v-if="workspace.llmSettings.agentProfiles[item.agent].apiKeyConfigured"
+                          class="text-[11px] font-medium text-[var(--app-success)]"
+                        >
+                          已保存密钥
+                        </span>
+                        <ElButton
+                          size="small"
+                          :disabled="!workspace.canClearSavedLLMAgentAPIKey(item.agent)"
+                          @click="workspace.clearSavedLLMAgentAPIKey(item.agent)"
+                        >
+                          清除密钥
+                        </ElButton>
+                        <ElButton
+                          size="small"
+                          :loading="workspace.loading.models"
+                          :disabled="workspace.llmSettings.agentProfiles[item.agent].provider === 'rulebased'"
+                          @click="workspace.fetchLLMModels({ targetAgent: item.agent })"
+                        >
+                          读取
+                        </ElButton>
+                      </div>
+
+                      <div class="app-form-grid-two lg:grid-cols-2">
+                        <label class="space-y-1.5">
+                          <span class="field-label">接入方式</span>
+                          <div class="provider-picker">
+                            <button
+                              v-for="option in workspace.llmProviderOptions"
+                              :key="option.value"
+                              type="button"
+                              class="provider-picker-option"
+                              :class="{ 'provider-picker-option-active': workspace.llmSettings.agentProfiles[item.agent].provider === option.value }"
+                              :data-testid="`llm-agent-provider-${item.agent}-${option.value}`"
+                              @click="workspace.setLLMAgentProfileProvider(item.agent, option.value)"
+                            >
+                              {{ option.label }}
+                            </button>
+                          </div>
+                        </label>
+
+                        <label class="space-y-1.5">
+                          <span class="field-label">服务地址</span>
+                          <ElInput
+                            v-model="workspace.llmSettings.agentProfiles[item.agent].baseUrl"
+                            :disabled="workspace.llmSettings.agentProfiles[item.agent].provider === 'rulebased'"
+                            placeholder="如 https://api.openai.com/v1"
+                            size="small"
+                          />
+                        </label>
+
+                        <label class="space-y-1.5">
+                          <span class="field-label">访问密钥</span>
+                          <ElInput
+                            v-model="workspace.llmSettings.agentProfiles[item.agent].apiKey"
+                            :disabled="workspace.llmSettings.agentProfiles[item.agent].provider === 'rulebased'"
+                            type="password"
+                            show-password
+                            placeholder="留空沿用该专家已保存密钥"
+                            size="small"
+                          />
+                        </label>
+
+                        <label class="space-y-1.5">
+                          <span class="field-label">模型名称</span>
+                          <ElInput
+                            v-model="workspace.llmSettings.agentProfiles[item.agent].model"
+                            :data-testid="`llm-agent-model-${item.agent}`"
+                            :disabled="workspace.llmSettings.agentProfiles[item.agent].provider === 'rulebased'"
+                            placeholder="可读取或直接填写"
+                            size="small"
+                          />
+                        </label>
+                      </div>
+
+                      <div
+                        v-if="workspace.llmAgentModelOptions.value[item.agent]?.length"
+                        class="space-y-2"
+                      >
+                        <span class="field-label">可选模型</span>
+                        <div class="provider-picker">
+                          <button
+                            v-for="model in workspace.llmAgentModelOptions.value[item.agent]"
+                            :key="`${item.agent}-${model.id}`"
+                            type="button"
+                            class="provider-picker-option"
+                            :class="{ 'provider-picker-option-active': workspace.llmSettings.agentProfiles[item.agent].model === model.id }"
+                            :data-testid="`llm-agent-model-option-${item.agent}-${model.id}`"
+                            @click="workspace.llmSettings.agentProfiles[item.agent].model = model.id"
+                          >
+                            {{ model.id }}
+                          </button>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-3 rounded-[var(--radius-sm)] border border-[var(--app-line)] bg-white/70 px-4 py-4" data-testid="llm-arbitration-profile-field">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p class="field-label">仲裁独立档案</p>
+                    <p class="mt-1 text-sm text-[var(--app-muted)]">
+                      {{ workspace.llmSettings.arbitrationProfile.enabled ? '当前使用独立仲裁档案。' : '当前沿用默认外部档案。' }}
+                    </p>
+                  </div>
+                  <ElSwitch
+                    :model-value="workspace.llmSettings.arbitrationProfile.enabled"
+                    :active-text="workspace.llmSettings.arbitrationProfile.enabled ? '已启用' : '未启用'"
+                    @change="workspace.setLLMArbitrationProfileEnabled(Boolean($event))"
+                  />
+                </div>
+
+                <template v-if="workspace.llmSettings.arbitrationProfile.enabled">
+                  <div class="flex flex-wrap items-center justify-end gap-2">
+                    <span
+                      v-if="workspace.llmSettings.arbitrationProfile.apiKeyConfigured"
+                      class="text-[11px] font-medium text-[var(--app-success)]"
+                    >
+                      已保存密钥
+                    </span>
+                    <ElButton
+                      size="small"
+                      :disabled="!workspace.canClearSavedLLMArbitrationAPIKey.value"
+                      @click="workspace.clearSavedLLMArbitrationAPIKey"
+                    >
+                      清除密钥
+                    </ElButton>
+                    <ElButton
+                      size="small"
+                      :loading="workspace.loading.models"
+                      :disabled="workspace.llmSettings.arbitrationProfile.provider === 'rulebased'"
+                      @click="workspace.fetchLLMModels({ targetProfile: 'arbitration' })"
+                    >
+                      读取
+                    </ElButton>
+                  </div>
+
+                  <div class="app-form-grid-two lg:grid-cols-2">
+                    <label class="space-y-1.5">
+                      <span class="field-label">接入方式</span>
+                      <div class="provider-picker">
+                        <button
+                          v-for="option in workspace.llmProviderOptions"
+                          :key="`arbitration-${option.value}`"
+                          type="button"
+                          class="provider-picker-option"
+                          :class="{ 'provider-picker-option-active': workspace.llmSettings.arbitrationProfile.provider === option.value }"
+                          :data-testid="`llm-arbitration-provider-${option.value}`"
+                          @click="workspace.setLLMArbitrationProfileProvider(option.value)"
+                        >
+                          {{ option.label }}
+                        </button>
+                      </div>
+                    </label>
+
+                    <label class="space-y-1.5">
+                      <span class="field-label">服务地址</span>
+                      <ElInput
+                        v-model="workspace.llmSettings.arbitrationProfile.baseUrl"
+                        :disabled="workspace.llmSettings.arbitrationProfile.provider === 'rulebased'"
+                        placeholder="如 https://api.openai.com/v1"
+                        size="small"
+                      />
+                    </label>
+
+                    <label class="space-y-1.5">
+                      <span class="field-label">访问密钥</span>
+                      <ElInput
+                        v-model="workspace.llmSettings.arbitrationProfile.apiKey"
+                        :disabled="workspace.llmSettings.arbitrationProfile.provider === 'rulebased'"
+                        type="password"
+                        show-password
+                        placeholder="留空沿用已保存密钥"
+                        size="small"
+                      />
+                    </label>
+
+                    <label class="space-y-1.5">
+                      <span class="field-label">模型名称</span>
+                      <ElInput
+                        v-model="workspace.llmSettings.arbitrationProfile.model"
+                        data-testid="llm-arbitration-model"
+                        :disabled="workspace.llmSettings.arbitrationProfile.provider === 'rulebased'"
+                        placeholder="可读取或直接填写"
+                        size="small"
+                      />
+                    </label>
+                  </div>
+
+                  <div
+                    v-if="workspace.llmArbitrationModelOptions.value.length"
+                    class="space-y-2"
+                  >
+                    <span class="field-label">可选模型</span>
+                    <div class="provider-picker">
+                      <button
+                        v-for="model in workspace.llmArbitrationModelOptions.value"
+                        :key="`arbitration-${model.id}`"
+                        type="button"
+                        class="provider-picker-option"
+                        :class="{ 'provider-picker-option-active': workspace.llmSettings.arbitrationProfile.model === model.id }"
+                        @click="workspace.llmSettings.arbitrationProfile.model = model.id"
+                      >
+                        {{ model.id }}
+                      </button>
+                    </div>
+                  </div>
+                </template>
+              </div>
+
               <p class="text-sm leading-7 text-[var(--app-muted)]">
                 {{ workspace.llmAPIKeyHint.value }}
+              </p>
+              <p class="text-sm leading-7 text-[var(--app-muted)]">
+                默认档案用于未单独配置的专家；如果某位专家或仲裁器需要独立判断风格或不同服务地址，请为它开启独立档案。
               </p>
             </div>
           </SectionPanel>
@@ -669,12 +918,12 @@ onMounted(() => {
 
         <ElTabPane name="prompts">
           <template #label>
-            <span data-testid="settings-tab-prompts">专家提示词</span>
+            <span data-testid="settings-tab-prompts">审查口径</span>
           </template>
 
           <SectionPanel
             title="提示词"
-            description="直接调整专家审查口径。"
+            description="直接调整专家和仲裁口径。"
           >
             <template #actions>
               <ElButton
@@ -800,8 +1049,59 @@ onMounted(() => {
                 </div>
               </article>
 
+              <article
+                v-if="workspace.arbitrationPromptProfile.value"
+                data-testid="arbitration-prompt-card"
+                class="space-y-4 rounded-[var(--radius-lg)] border border-[var(--app-line)] bg-[var(--app-panel)] px-4 py-4"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h4 class="app-block-title">{{ workspace.arbitrationPromptProfile.value.label }}</h4>
+                    <p class="text-xs text-[var(--app-muted)]">
+                      当前角色：仲裁聚合
+                    </p>
+                  </div>
+                </div>
+
+                <label class="space-y-1.5">
+                  <span class="field-label">系统提示词</span>
+                  <ElInput
+                    v-model="workspace.arbitrationPromptProfile.value.system_prompt"
+                    data-testid="arbitration-system-prompt"
+                    type="textarea"
+                    :rows="4"
+                    resize="vertical"
+                    placeholder="写明仲裁职责和边界"
+                  />
+                </label>
+
+                <label class="space-y-1.5">
+                  <span class="field-label">审查要求</span>
+                  <ElInput
+                    v-model="workspace.arbitrationPromptProfile.value.review_instructions"
+                    data-testid="arbitration-review-instructions"
+                    type="textarea"
+                    :rows="4"
+                    resize="vertical"
+                    placeholder="写明如何识别跨域冲突与升级条件"
+                  />
+                </label>
+
+                <label class="space-y-1.5">
+                  <span class="field-label">工具使用要求</span>
+                  <ElInput
+                    v-model="workspace.arbitrationPromptProfile.value.tool_requirements"
+                    data-testid="arbitration-tool-requirements"
+                    type="textarea"
+                    :rows="3"
+                    resize="vertical"
+                    placeholder="写明仲裁阶段是否允许补充依据"
+                  />
+                </label>
+              </article>
+
               <p class="text-sm leading-7 text-[var(--app-muted)]">
-                保存后，新发起的审查任务会立即使用最新专家口径。
+                保存后，新发起的审查任务会立即使用最新专家与仲裁口径。
               </p>
             </div>
           </SectionPanel>

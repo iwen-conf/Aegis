@@ -31,6 +31,14 @@ func TestLLMSettingsManagerSavePersistsSettings(t *testing.T) {
 		BaseURL:  "https://example.com/v1/",
 		APIKey:   "secret-key",
 		Model:    "gpt-test",
+		AgentProfiles: map[domain.SpecialistAgent]domain.LLMProfileInput{
+			domain.SpecialistAgentFinance: {
+				Provider: domain.LLMProviderOpenAICompatible,
+				BaseURL:  "https://finance.example/v1",
+				APIKey:   "finance-key",
+				Model:    "grok-3-finance",
+			},
+		},
 	})
 	if err != nil {
 		t.Fatalf("Save returned error: %v", err)
@@ -45,6 +53,9 @@ func TestLLMSettingsManagerSavePersistsSettings(t *testing.T) {
 	if !view.APIKeyConfigured {
 		t.Fatal("expected API key to be marked as configured")
 	}
+	if got := view.AgentProfiles[domain.SpecialistAgentFinance].Model; got != "grok-3-finance" {
+		t.Fatalf("expected finance agent model to be returned, got %q", got)
+	}
 
 	content, err := os.ReadFile(configFile)
 	if err != nil {
@@ -52,6 +63,9 @@ func TestLLMSettingsManagerSavePersistsSettings(t *testing.T) {
 	}
 	if !strings.Contains(string(content), "secret-key") {
 		t.Fatal("expected saved file to include the API key")
+	}
+	if !strings.Contains(string(content), "finance-key") {
+		t.Fatal("expected saved file to include agent profile access key")
 	}
 }
 
@@ -150,6 +164,106 @@ func TestLLMSettingsManagerCanDisableExternalLLMAndClearAPIKey(t *testing.T) {
 	}
 }
 
+func TestLLMSettingsManagerSaveAllowsFullPerAgentCoverageWithoutDefaultModel(t *testing.T) {
+	configFile := filepath.Join(t.TempDir(), "llm-settings.json")
+	manager, err := NewLLMSettingsManager(context.Background(), Config{
+		LLMProvider:   domain.LLMProviderRulebased,
+		LLMTimeout:    5 * time.Second,
+		LLMConfigFile: configFile,
+	}, observability.NewLogger(), retriever.NewLibrary(), &stubPromptSettingsReader{})
+	if err != nil {
+		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
+	}
+
+	view, err := manager.Save(context.Background(), domain.LLMSettingsInput{
+		Provider: domain.LLMProviderRulebased,
+		BaseURL:  "https://example.com/v1",
+		AgentProfiles: map[domain.SpecialistAgent]domain.LLMProfileInput{
+			domain.SpecialistAgentLegal: {
+				Provider: domain.LLMProviderOpenAICompatible,
+				BaseURL:  "https://legal.example/v1",
+				APIKey:   "legal-key",
+				Model:    "gpt-legal",
+			},
+			domain.SpecialistAgentFinance: {
+				Provider: domain.LLMProviderOpenAICompatible,
+				BaseURL:  "https://finance.example/v1",
+				APIKey:   "finance-key",
+				Model:    "grok-finance",
+			},
+			domain.SpecialistAgentBiz: {
+				Provider: domain.LLMProviderOpenAICompatible,
+				BaseURL:  "https://business.example/v1",
+				APIKey:   "business-key",
+				Model:    "claude-business",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	if view.Model != "" {
+		t.Fatalf("expected default model to remain empty, got %q", view.Model)
+	}
+	if got := view.AgentProfiles[domain.SpecialistAgentBiz].Model; got != "claude-business" {
+		t.Fatalf("expected business override to persist, got %q", got)
+	}
+}
+
+func TestLLMSettingsManagerListModelsUsesAgentProfileAPIKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "Bearer finance-key" {
+			t.Fatalf("expected Authorization header to use finance key, got %q", got)
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"finance-a"},{"id":"finance-b"}]}`))
+	}))
+	defer server.Close()
+
+	manager, err := NewLLMSettingsManager(context.Background(), Config{
+		LLMProvider:   domain.LLMProviderRulebased,
+		LLMTimeout:    5 * time.Second,
+		LLMConfigFile: filepath.Join(t.TempDir(), "llm-settings.json"),
+	}, observability.NewLogger(), retriever.NewLibrary(), &stubPromptSettingsReader{})
+	if err != nil {
+		t.Fatalf("NewLLMSettingsManager returned error: %v", err)
+	}
+
+	if _, err := manager.Save(context.Background(), domain.LLMSettingsInput{
+		Provider: domain.LLMProviderRulebased,
+		AgentProfiles: map[domain.SpecialistAgent]domain.LLMProfileInput{
+			domain.SpecialistAgentFinance: {
+				Provider: domain.LLMProviderOpenAICompatible,
+				BaseURL:  server.URL,
+				APIKey:   "finance-key",
+				Model:    "finance-a",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	items, err := manager.ListModels(context.Background(), domain.LLMSettingsInput{
+		TargetAgent: domain.SpecialistAgentFinance,
+		AgentProfiles: map[domain.SpecialistAgent]domain.LLMProfileInput{
+			domain.SpecialistAgentFinance: {
+				Provider:           domain.LLMProviderOpenAICompatible,
+				BaseURL:            server.URL,
+				KeepExistingAPIKey: true,
+				Model:              "finance-a",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ListModels returned error: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(items))
+	}
+}
+
 func TestLLMSettingsManagerCurrentAndReviewUseLiveReviewer(t *testing.T) {
 	manager, err := NewLLMSettingsManager(context.Background(), Config{
 		LLMProvider:   domain.LLMProviderRulebased,
@@ -191,6 +305,14 @@ func TestReadAndWriteLLMSettingsFileHelpers(t *testing.T) {
 		BaseURL:  "https://example.com/v1",
 		APIKey:   "secret",
 		Model:    "gpt-test",
+		AgentProfiles: map[domain.SpecialistAgent]domain.LLMProfile{
+			domain.SpecialistAgentLegal: {
+				Provider: domain.LLMProviderOpenAICompatible,
+				BaseURL:  "https://legal.example/v1",
+				APIKey:   "legal-key",
+				Model:    "gpt-legal",
+			},
+		},
 	}); err != nil {
 		t.Fatalf("writeLLMSettingsFile returned error: %v", err)
 	}
@@ -201,5 +323,8 @@ func TestReadAndWriteLLMSettingsFileHelpers(t *testing.T) {
 	}
 	if settings.Model != "gpt-test" {
 		t.Fatalf("expected stored model gpt-test, got %q", settings.Model)
+	}
+	if got := settings.AgentProfiles[domain.SpecialistAgentLegal].Model; got != "gpt-legal" {
+		t.Fatalf("expected stored legal profile model, got %q", got)
 	}
 }

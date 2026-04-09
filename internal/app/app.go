@@ -87,6 +87,7 @@ func New() (*Application, error) {
 		parser.NewTextParser(),
 		rules.NewEvaluator(),
 		llmSettingsManager,
+		llmSettingsManager,
 		alertDispatcher,
 		reportBuilder,
 		taskStore,

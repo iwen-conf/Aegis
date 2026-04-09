@@ -97,6 +97,39 @@ func TestTaskStoreListFiltersByScopeAndCheckpointLifecycle(t *testing.T) {
 		t.Fatalf("expected one south-scoped task, got %#v", items)
 	}
 
+	southTask.Report = &domain.ReviewReport{
+		Summary:            "已完成仲裁复核。",
+		ArbitrationApplied: true,
+	}
+	southTask.HumanDecision = &domain.HumanReviewDecision{
+		ArbitrationFeedback: domain.ArbitrationFeedbackWrong,
+	}
+	if err := taskStore.Save(context.Background(), southTask); err != nil {
+		t.Fatalf("Save returned error: %v", err)
+	}
+
+	arbitratedItems, err := taskStore.List(context.Background(), domain.ReviewListFilter{
+		ArbitrationApplied: func() *bool { value := true; return &value }(),
+		Limit:              10,
+	})
+	if err != nil {
+		t.Fatalf("List returned error: %v", err)
+	}
+	if len(arbitratedItems) != 1 || arbitratedItems[0].TaskID != "task_south" {
+		t.Fatalf("expected one arbitrated task, got %#v", arbitratedItems)
+	}
+
+	wrongArbitrationItems, err := taskStore.List(context.Background(), domain.ReviewListFilter{
+		ArbitrationFeedback: domain.ArbitrationFeedbackWrong,
+		Limit:               10,
+	})
+	if err != nil {
+		t.Fatalf("List returned error: %v", err)
+	}
+	if len(wrongArbitrationItems) != 1 || wrongArbitrationItems[0].TaskID != "task_south" {
+		t.Fatalf("expected one wrong-arbitration task, got %#v", wrongArbitrationItems)
+	}
+
 	checkpoint := &domain.ReviewCheckpoint{
 		CheckpointID: "checkpoint_001",
 		ScopeID:      "south",

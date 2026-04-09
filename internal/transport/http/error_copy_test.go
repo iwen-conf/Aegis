@@ -161,6 +161,18 @@ func TestHandleUpsertKnowledgeMasksUnexpectedStoreError(t *testing.T) {
 	}
 }
 
+func TestClientErrorMessagePreservesProviderSpecificServiceErrors(t *testing.T) {
+	message := clientErrorMessage(errors.New("Gemini 服务返回错误：API key not valid."), "fallback")
+	if message != "Gemini 服务返回错误：API key not valid." {
+		t.Fatalf("expected provider-specific error to be preserved, got %q", message)
+	}
+
+	message = clientErrorMessage(errors.New("xAI 服务暂时无法连接，请检查服务地址和网络后重试。"), "fallback")
+	if message != "xAI 服务暂时无法连接，请检查服务地址和网络后重试。" {
+		t.Fatalf("expected provider connectivity error to be preserved, got %q", message)
+	}
+}
+
 func newErrorCopyTestHandler(t *testing.T, workflow service.ReviewWorkflow, knowledgeStore ports.KnowledgeStore) *Handler {
 	t.Helper()
 

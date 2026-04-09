@@ -1,5 +1,114 @@
 # Aegis Delivery
 
+## Per-Agent Model Binding Plan
+
+- [x] Extend runtime model settings from a shared external model to a default LLM profile plus per-expert connection profiles.
+- [x] Update the specialist reviewer so each expert can resolve its own effective provider, base URL, access key, and model at runtime.
+- [x] Expose per-expert profile binding in the admin settings API and settings page without breaking the default-profile flow.
+- [x] Add focused backend and frontend regression coverage, then run verification.
+
+## Per-Agent Model Binding Review
+
+- Extended `LLMSettings` runtime storage, API payloads, and persisted config so the service now supports one default profile plus optional per-expert profiles for `法务 / 财务 / 商务`.
+- Added environment-based boot defaults with per-expert `provider / base_url / api_key / model` variables, while keeping the original top-level variables as the default profile.
+- Expanded provider presets beyond the generic OpenAI-compatible entry so settings can now explicitly choose `Anthropic / Gemini / xAI / OpenAI-compatible / 内置审查`, with vendor-specific default base URLs.
+- Added native tool-calling adapters for `Anthropic Messages API` and `Gemini GenerateContent API`, plus provider-aware model-list retrieval.
+- Unified model creation and model-list discovery behind the `internal/flow/react` provider factory, and added explicit `xAI` adapter-path regression coverage instead of treating it only as an unnamed compatibility variant.
+- Updated the specialist reviewer to route each expert by its effective profile at runtime, so one expert can stay on the built-in reviewer while others use different external services.
+- Added compatibility migration for the earlier `agent_models` format, so existing saved per-expert model overrides continue to load after the profile upgrade.
+- Extended the settings page so operators can keep a default profile, turn independent profiles on or off per expert, manage separate access keys, and fetch model lists against the selected expert profile.
+- Added regression coverage across `internal/domain/llm_test.go`, `internal/app/llm_settings_test.go`, `internal/infrastructure/model/openai/reviewer_test.go`, `internal/transport/http/llm_settings_test.go`, and `web/e2e/llm-settings.spec.ts`.
+- Re-ran `go test ./...`, `cd web && npm run build`, and `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- llm-settings.spec.ts`.
+
+## Cross-Review Review
+
+- Added a deterministic cross-review layer inside `aggregateNode` so coupled multi-domain risks such as `付款 x 交付/验收` and `交付成果 x 权属归属` are escalated into explicit system risk items and pending review questions before final report generation.
+- Kept the trigger boundary narrow: only actual specialist risk items participate in cross-review, avoiding false escalation from generic summary text.
+- Extended the task detail drawer with a dedicated `待确认` section that shows pending review questions directly instead of hiding them in backend state only.
+- Added focused coverage in `internal/workflow/review/engine_test.go` for coupled-risk aggregation, and re-ran `go test ./internal/workflow/review ./internal/service ./internal/transport/http` plus `go test ./...`.
+
+## Arbitration Agent Review
+
+- Added a dedicated `FindingArbiter` port and a reusable LLM-backed arbitration adapter under `internal/infrastructure/model/arbitration`, so aggregation can run a second-pass arbitration agent without overloading the specialist reviewer interface.
+- Reused the live LLM settings pipeline for arbitration profile selection, preferring the default external profile and falling back to the first available external specialist profile when needed.
+- Appended arbitration output as a `system` finding in task details, while also merging its risk items and pending questions into the aggregate result.
+- Re-ran `go test ./internal/workflow/review ./internal/service ./internal/app ./internal/transport/http`, `go test ./...`, and `cd web && npm run build`.
+
+## Arbitration Config Review
+
+- Added dedicated arbitration model profile support across env vars, runtime LLM settings, and the settings page, so arbitration no longer needs to reuse the default or specialist model profile.
+- Added dedicated arbitration prompt support across default prompt config, runtime prompt settings, and the settings page, so aggregation and specialist review can now evolve independently.
+- Kept the fallback chain intact: if no arbitration profile is configured, the runtime still falls back to the default external profile, then the first available external specialist profile.
+- Re-ran `go test ./...` and `cd web && npm run build`.
+
+## Arbitration UX Review
+
+- Added an explicit `kind` marker on findings so arbitration output can be rendered separately from ordinary specialist conclusions.
+- Split the task detail drawer into `专家意见` and `仲裁意见`, making it clear which conclusions came from the first-pass specialists and which came from the second-pass arbitration layer.
+- Re-ran `go test ./...` and `cd web && npm run build`.
+
+## Arbitration Report Review
+
+- Extended `ReviewReport` with arbitration-specific fields so JSON and Markdown reports can explicitly carry arbitration summary, pending review questions, and whether arbitration was applied.
+- Updated the report builder to fold arbitration conclusions into the main report summary and recommended next step, while still exposing a dedicated `仲裁意见` section in Markdown export.
+- Re-ran `go test ./internal/components/reporter ./internal/service ./internal/workflow/review ./internal/domain`, `go test ./...`, and `cd web && npm run build`.
+
+## Arbitration Settings Review
+
+- Added arbitration-specific model profile support to the settings page and runtime LLM settings contract, including dedicated profile persistence, target-specific model list lookup, and environment-variable boot defaults.
+- Added arbitration-specific prompt support to the prompt settings page and runtime prompt settings contract, so expert prompts and arbitration prompts can now evolve independently.
+- Added focused browser regression coverage for arbitration profile save plus arbitration prompt save in `web/e2e/llm-settings.spec.ts`.
+- Re-ran `go test ./...`, `cd web && npm run build`, and `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- llm-settings.spec.ts`.
+
+## Arbitration Summary Review
+
+- Extended task summaries and admin automation counts with arbitration visibility so list and overview surfaces can show whether a task has already gone through second-pass arbitration.
+- Added arbitration badges to shared task rows and dashboard queue cards, plus an arbitration count in the dashboard support rail.
+- Re-ran `go test ./...` and `cd web && npm run build`.
+
+## Arbitration Filter Review
+
+- Added `arbitration_applied` filtering support to review list queries and task store backends, so contracts lists can be narrowed to arbitrated tasks only.
+- Added a `仅看仲裁` toggle to `ContractsPage` and `QueuePage`, with contracts using backend filtering and queue using local narrowing over the shared queue state.
+- Added focused regression coverage in `internal/infrastructure/memory/task_store_test.go`, `internal/infrastructure/postgres/task_store_db_test.go`, `web/e2e/contracts-filter.spec.ts`, and `web/e2e/queue-page.spec.ts`.
+- Re-ran `go test ./internal/infrastructure/memory ./internal/infrastructure/postgres ./internal/service`, `go test ./...`, `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- contracts-filter.spec.ts queue-page.spec.ts`, and `cd web && npm run build`.
+
+## Arbitration Summary Surface Review
+
+- Lifted `arbitration_summary` into task rows and dashboard queue cards so arbitrated tasks are now recognizable from list-level surfaces without opening the detail drawer.
+- Kept the presentation lightweight: a small `仲裁：...` summary line appears only when a task actually carries arbitration output.
+- Re-ran `cd web && npm run build`.
+
+## Arbitration Metrics Review
+
+- Extended admin automation counts with arbitration-specific metrics, including arbitration hit rate and arbitration-to-human-escalation rate.
+- Surfaced these metrics in the dashboard support rail so arbitration coverage and arbitration effectiveness can be read without opening task details.
+- Re-ran `go test ./internal/service ./internal/domain`, `go test ./...`, and `cd web && npm run build`.
+
+## Arbitration Workbench Review
+
+- Added `仅看仲裁` filtering support to contracts and queue views, so arbitrated tasks can now be isolated directly from list-level surfaces.
+- Lifted arbitration summaries into task rows and dashboard queue cards, so users can see not just that arbitration happened, but what it concluded.
+- Re-ran `go test ./internal/infrastructure/memory ./internal/infrastructure/postgres ./internal/service`, `go test ./...`, `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- contracts-filter.spec.ts queue-page.spec.ts`, and `cd web && npm run build`.
+
+## Arbitration Workbench Page Review
+
+- Added a dedicated `仲裁工作台` page with summary metrics, top arbitration focus card, and an arbitrated-task list filtered by `arbitration_applied=true`.
+- Added a focused browser regression in `web/e2e/arbitration-page.spec.ts` to verify arbitration-only list loading and status filtering on the new page.
+- Re-ran `go test ./...`, `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- arbitration-page.spec.ts`, and `cd web && npm run build`.
+
+## Arbitration Reason Group Review
+
+- Added stable `arbitration_reasons` output to reports and task summaries, so the workbench no longer needs to infer grouping from free-form summaries alone.
+- Upgraded the arbitration workbench from a flat task list to reason-grouped sections, making it easier to work through classes of conflicts such as `付款与交付冲突` or `成果归属冲突`.
+- Re-ran `go test ./internal/components/reporter ./internal/service ./internal/domain`, `go test ./...`, `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- arbitration-page.spec.ts`, and `cd web && npm run build`.
+
+## Arbitration Batch Handling Review
+
+- Added reason-group action buttons in the arbitration workbench so operators can directly open the first task or the first pending task within a specific arbitration reason group.
+- Extended the arbitration page browser regression to verify grouped filtering plus group-level task opening behavior.
+- Re-ran `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- arbitration-page.spec.ts` and `cd web && npm run build`.
+
 ## Project Multi-Contract Context Plan
 
 - [x] Add contract UUID and project context fields to review domain models, filters, and task summaries.
@@ -16,6 +125,21 @@
 - Enriched OpenAI-compatible specialist prompts with sibling-contract summaries from the same project so cross-contract analysis has direct context during review.
 - Updated the submit form and task detail drawer so users can create a new project context by name, continue an existing project by ID, and see the returned project/contract identifiers in the workspace.
 - Re-ran `go test ./...` and `cd web && npm run build`.
+
+## Project Context UI Follow-Up Review
+
+- Extended the task detail drawer with a dedicated `同项目合同` section that shows other linked contracts from the same project context, including type, stage, status, risk counts, summary/excerpt, and the linked contract UUID.
+- Added direct in-drawer switching so a reviewer can jump from one project contract to another without leaving the current detail workflow.
+- Added `web/e2e/project-context-detail.spec.ts` to verify the real customer path: open a contract detail view, see the linked project contracts, and switch to another linked contract from that panel.
+- Re-ran `cd web && npm run build` and `cd web && npm run e2e -- project-context-detail.spec.ts`.
+
+## Project Context Filter Follow-Up Review
+
+- Split the contracts-page query flow away from the shared homepage recent-task state so exact filtering does not distort the dashboard or queue views.
+- Added exact `项目编号` and `合同编号` filters to the contracts page, together with a dedicated query/reset flow and a larger list request budget for the contracts workspace.
+- Updated the contracts table to show the project name when available, so filtered results remain understandable after narrowing by exact identifiers.
+- Added `web/e2e/contracts-filter.spec.ts` to verify that the contracts page sends `project_id` and `contract_id` to `/v1/reviews` and that clearing filters restores the full list.
+- Re-ran `cd web && npm run build` and `cd web && npm run e2e -- contracts-filter.spec.ts`.
 
 ## Queue Page Sync Fix Plan
 
@@ -968,3 +1092,56 @@
 - Hardened multipart parsing so oversized files are rejected with a stable customer-facing message before the service attempts to process them, and the service layer now re-checks the same limit for non-HTTP callers.
 - Added focused regression coverage for oversized file rejection in both the service and HTTP layers, plus a multipart success case that proves a normal file still creates a review task.
 - Updated the submission UI and API-facing docs to state the 15 MB boundary clearly, then verified the change with `go test ./internal/service ./internal/transport/http ./internal/app` and `cd web && npm run build`.
+
+## Arbitration Feedback Writeback Plan
+
+- [x] Extend the human review decision model so arbitrated tasks can write back whether the arbitration was correct, insufficient, or wrong.
+- [x] Surface the same feedback in report data, task summaries, and admin arbitration metrics.
+- [x] Update the task detail form so reviewers can submit arbitration feedback during manual review.
+- [x] Add focused backend and frontend regression coverage, then re-run the relevant verification commands.
+
+## Arbitration Feedback Writeback Review
+
+- Added stable arbitration feedback values (`correct`, `insufficient`, `wrong`) to the human review decision flow, and required that feedback whenever a waiting task has already gone through arbitration.
+- Propagated the same feedback into structured reports, task summaries, task tables, the arbitration workbench, and admin automation metrics so operators can see whether arbitration was validated, incomplete, or wrong.
+- Updated the human review drawer to collect arbitration feedback explicitly for arbitrated tasks, preserved the result in the latest decision banner, and added a focused Playwright path that verifies the new field is actually posted.
+- Updated the human review example script and HTTP docs to reflect the new request field, then verified the result with `go test ./...`, `cd web && npm run build`, and `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- queue-page.spec.ts arbitration-page.spec.ts human-review-feedback.spec.ts`.
+
+## Arbitration Feedback Filter Plan
+
+- [x] Extend the review list filter chain so backend and HTTP APIs can filter by arbitration feedback outcome.
+- [x] Add an arbitration feedback filter control to the arbitration workbench and wire it through workspace state.
+- [x] Add focused regression coverage for backend filtering and the workbench interaction, then re-run the relevant verification commands.
+
+## Arbitration Feedback Filter Review
+
+- Extended the review list filter path with `arbitration_feedback`, covering the domain filter object, HTTP query parsing, in-memory store matching, and Postgres payload filtering.
+- Kept the new filter focused on the arbitration workbench so operators can immediately isolate tasks judged `判断有误` or `信息不足`, while preserving the existing status filter and summary grouping behavior.
+- Added regression coverage for store-level filtering and updated the arbitration page E2E so it proves the browser sends `arbitration_feedback` through `/v1/reviews`.
+- Updated the HTTP interface documentation for the new list query parameter, then verified the result with `go test ./...`, `cd web && npm run build`, and `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- arbitration-page.spec.ts`.
+
+## Arbitration Priority Queue Plan
+
+- [x] Rework arbitration workbench ordering so `判断有误` and `信息不足` items are promoted ahead of already confirmed items.
+- [x] Update the spotlight and group actions to open the highest-priority arbitration item instead of relying on raw API order.
+- [x] Add focused browser verification for the new priority ordering and rerun the affected checks.
+
+## Arbitration Priority Queue Review
+
+- Reworked the arbitration workbench ordering so items are ranked by arbitration feedback first (`判断有误` → `信息不足` → 未反馈 → `基本准确`), then by task status and recency.
+- Updated the spotlight banner and per-group primary action to follow the same priority order, so the page opens the item that most needs correction instead of whichever task happened to arrive first from the API.
+- Added a stronger browser regression that deliberately scrambles API return order and still expects the wrong arbitration case to surface first and be opened by the priority action.
+- Verified the result with `cd web && npm run build` and `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- arbitration-page.spec.ts`.
+
+## Shared Review Priority Plan
+
+- [x] Extract the arbitration attention ranking into a shared frontend helper instead of duplicating ordering rules per page.
+- [x] Apply the same priority order to the homepage focus card and the queue page so wrong or insufficient arbitration outcomes surface first there as well.
+- [x] Add focused browser checks for homepage and queue priority behavior, then rerun the affected frontend verification.
+
+## Shared Review Priority Review
+
+- Added a shared frontend priority helper so dashboard, queue, and arbitration surfaces all rank tasks by the same attention order instead of maintaining separate ad hoc rules.
+- Updated the homepage focus area and the queue page to surface `优先纠偏` and `优先补充` cases ahead of ordinary pending work, even when the API returns a different order.
+- Added focused browser coverage that scrambles queue order and still expects the wrong arbitration case to appear first on both the homepage and queue page.
+- Verified the result with `cd web && npm run build` and `cd web && AEGIS_AUTH_DISABLED=true npm run e2e -- queue-page.spec.ts dashboard-priority.spec.ts`.

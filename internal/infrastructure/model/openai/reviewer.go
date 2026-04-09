@@ -21,9 +21,8 @@ import (
 )
 
 type Config struct {
-	BaseURL                  string
-	APIKey                   string
-	Model                    string
+	DefaultProfile           domain.LLMProfile
+	AgentProfiles            map[domain.SpecialistAgent]domain.LLMProfile
 	Timeout                  time.Duration
 	Clauses                  ports.ClauseRetriever
 	Precedents               ports.PrecedentRetriever
@@ -38,19 +37,18 @@ type Config struct {
 }
 
 type Reviewer struct {
-	baseURL    string
-	apiKey     string
-	model      string
-	timeout    time.Duration
-	clauses    ports.ClauseRetriever
-	precedents ports.PrecedentRetriever
-	prompts    PromptSettingsReader
-	fallback   ports.SpecialistReviewer
-	retries    retryPolicy
-	limiter    *requestLimiter
-	external   *externalReferenceClient
-	random     *rand.Rand
-	randomMu   sync.Mutex
+	defaultProfile domain.LLMProfile
+	agentProfiles  map[domain.SpecialistAgent]domain.LLMProfile
+	timeout        time.Duration
+	clauses        ports.ClauseRetriever
+	precedents     ports.PrecedentRetriever
+	prompts        PromptSettingsReader
+	fallback       ports.SpecialistReviewer
+	retries        retryPolicy
+	limiter        *requestLimiter
+	external       *externalReferenceClient
+	random         *rand.Rand
+	randomMu       sync.Mutex
 }
 
 type reviewJSON struct {
@@ -103,14 +101,13 @@ func NewReviewer(cfg Config) *Reviewer {
 	}
 
 	return &Reviewer{
-		baseURL:    strings.TrimRight(cfg.BaseURL, "/"),
-		apiKey:     cfg.APIKey,
-		model:      cfg.Model,
-		timeout:    timeout,
-		clauses:    cfg.Clauses,
-		precedents: cfg.Precedents,
-		prompts:    cfg.Prompts,
-		fallback:   cfg.Fallback,
+		defaultProfile: domain.NormalizeLLMProfile(cfg.DefaultProfile),
+		agentProfiles:  domain.NormalizeLLMAgentProfiles(cfg.AgentProfiles),
+		timeout:        timeout,
+		clauses:        cfg.Clauses,
+		precedents:     cfg.Precedents,
+		prompts:        cfg.Prompts,
+		fallback:       cfg.Fallback,
 		retries: retryPolicy{
 			maxAttempts: attempts,
 			baseDelay:   baseDelay,
@@ -125,7 +122,15 @@ func NewReviewer(cfg Config) *Reviewer {
 }
 
 func (r *Reviewer) Review(ctx context.Context, task *domain.ContractReviewTask, agent domain.SpecialistAgent) (domain.SpecialistFinding, error) {
-	profile, err := loadPromptProfile(ctx, r.prompts, agent)
+	effectiveProfile := r.profileForAgent(agent)
+	if domain.NormalizeLLMProvider(effectiveProfile.Provider) == domain.LLMProviderRulebased {
+		if r.fallback == nil {
+			return domain.SpecialistFinding{}, errors.New("当前模型能力暂时不可用，请稍后重试。")
+		}
+		return r.fallback.Review(ctx, task, agent)
+	}
+
+	promptProfile, err := loadPromptProfile(ctx, r.prompts, agent)
 	if err != nil {
 		return r.degrade(ctx, task, agent, fmt.Errorf("load prompt profile: %w", err))
 	}
@@ -140,7 +145,7 @@ func (r *Reviewer) Review(ctx context.Context, task *domain.ContractReviewTask, 
 	}
 
 	run := func() (domain.SpecialistFinding, error) {
-		return r.reviewOnce(ctx, task, agent, profile, clauseSnippets, precedentSnippets)
+		return r.reviewOnce(ctx, task, agent, promptProfile, clauseSnippets, precedentSnippets)
 	}
 
 	finding, err := r.runWithRetry(ctx, run)
@@ -167,12 +172,12 @@ func (r *Reviewer) reviewOnce(
 		return domain.SpecialistFinding{}, err
 	}
 
-	model, err := flowreact.NewOpenAICompatibleModel(ctx, flowreact.OpenAICompatibleConfig{
-		BaseURL: r.baseURL,
-		APIKey:  r.apiKey,
-		Model:   r.model,
-		Timeout: r.timeout,
-	})
+	effectiveProfile := r.profileForAgent(agent)
+	if strings.TrimSpace(effectiveProfile.Model) == "" {
+		return domain.SpecialistFinding{}, errors.New("当前专家尚未绑定模型，请先完善模型设置。")
+	}
+
+	model, err := flowreact.NewToolCallingModel(ctx, effectiveProfile, r.timeout)
 	if err != nil {
 		return domain.SpecialistFinding{}, err
 	}
@@ -214,6 +219,10 @@ func (r *Reviewer) reviewOnce(
 	}
 
 	return parseReviewMessage(agent, message.Content)
+}
+
+func (r *Reviewer) profileForAgent(agent domain.SpecialistAgent) domain.LLMProfile {
+	return domain.ResolveLLMProfile(r.defaultProfile, r.agentProfiles, agent)
 }
 
 func (r *Reviewer) runWithRetry(ctx context.Context, fn func() (domain.SpecialistFinding, error)) (domain.SpecialistFinding, error) {

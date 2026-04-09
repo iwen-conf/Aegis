@@ -4,6 +4,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 )
 
 const defaultHTTPAddr = ":8080"
@@ -49,6 +51,8 @@ type Config struct {
 	LLMBaseURL                string
 	LLMAPIKey                 string
 	LLMModel                  string
+	LLMAgentProfiles          map[domain.SpecialistAgent]domain.LLMProfile
+	ArbitrationProfile        *domain.LLMProfile
 	LLMTimeout                time.Duration
 	LLMConfigFile             string
 	PromptDefaultsFile        string
@@ -129,7 +133,11 @@ func LoadConfig() Config {
 
 	llmBaseURL := os.Getenv("AEGIS_LLM_BASE_URL")
 	if llmBaseURL == "" {
-		llmBaseURL = defaultLLMBaseURL
+		if defaultBaseURL := domain.DefaultLLMBaseURLForProvider(llmProvider); defaultBaseURL != "" {
+			llmBaseURL = defaultBaseURL
+		} else {
+			llmBaseURL = defaultLLMBaseURL
+		}
 	}
 
 	llmConfigFile := os.Getenv("AEGIS_LLM_CONFIG_FILE")
@@ -287,6 +295,8 @@ func LoadConfig() Config {
 		LLMBaseURL:                llmBaseURL,
 		LLMAPIKey:                 os.Getenv("AEGIS_LLM_API_KEY"),
 		LLMModel:                  os.Getenv("AEGIS_LLM_MODEL"),
+		LLMAgentProfiles:          loadLLMAgentProfilesFromEnv(llmProvider, llmBaseURL, os.Getenv("AEGIS_LLM_API_KEY")),
+		ArbitrationProfile:        loadLLMArbitrationProfileFromEnv(llmProvider, llmBaseURL, os.Getenv("AEGIS_LLM_API_KEY")),
 		LLMTimeout:                llmTimeout,
 		LLMConfigFile:             llmConfigFile,
 		PromptDefaultsFile:        promptDefaultsFile,
@@ -318,4 +328,69 @@ func LoadConfig() Config {
 		ExternalReferenceBaseURL:  os.Getenv("AEGIS_AGENT_REFERENCE_BASE_URL"),
 		ExternalReferenceTimeout:  externalReferenceTimeout,
 	}
+}
+
+func loadLLMAgentProfilesFromEnv(defaultProvider string, defaultBaseURL string, defaultAPIKey string) map[domain.SpecialistAgent]domain.LLMProfile {
+	profiles := domain.NormalizeLLMAgentProfiles(map[domain.SpecialistAgent]domain.LLMProfile{
+		domain.SpecialistAgentLegal: buildLLMAgentProfileFromEnv(
+			defaultProvider,
+			defaultBaseURL,
+			defaultAPIKey,
+			"LEGAL",
+		),
+		domain.SpecialistAgentFinance: buildLLMAgentProfileFromEnv(
+			defaultProvider,
+			defaultBaseURL,
+			defaultAPIKey,
+			"FINANCE",
+		),
+		domain.SpecialistAgentBiz: buildLLMAgentProfileFromEnv(
+			defaultProvider,
+			defaultBaseURL,
+			defaultAPIKey,
+			"BUSINESS",
+		),
+	})
+
+	if len(profiles) == 0 {
+		return nil
+	}
+
+	return profiles
+}
+
+func buildLLMAgentProfileFromEnv(defaultProvider string, defaultBaseURL string, defaultAPIKey string, suffix string) domain.LLMProfile {
+	provider := os.Getenv("AEGIS_LLM_PROVIDER_" + suffix)
+	baseURL := os.Getenv("AEGIS_LLM_BASE_URL_" + suffix)
+	apiKey := os.Getenv("AEGIS_LLM_API_KEY_" + suffix)
+	model := os.Getenv("AEGIS_LLM_MODEL_" + suffix)
+
+	if provider == "" && baseURL == "" && apiKey == "" && model == "" {
+		return domain.LLMProfile{}
+	}
+
+	if provider == "" {
+		provider = defaultProvider
+	}
+	if baseURL == "" {
+		baseURL = defaultBaseURL
+	}
+	if apiKey == "" {
+		apiKey = defaultAPIKey
+	}
+
+	return domain.LLMProfile{
+		Provider: provider,
+		BaseURL:  baseURL,
+		APIKey:   apiKey,
+		Model:    model,
+	}
+}
+
+func loadLLMArbitrationProfileFromEnv(defaultProvider string, defaultBaseURL string, defaultAPIKey string) *domain.LLMProfile {
+	profile := buildLLMAgentProfileFromEnv(defaultProvider, defaultBaseURL, defaultAPIKey, "ARBITRATION")
+	if !domain.UsesExternalLLMProfile(profile) || profile.Model == "" {
+		return nil
+	}
+	return &profile
 }

@@ -7,20 +7,22 @@ import (
 )
 
 var (
-	ErrReviewTaskNotFound     = errors.New("review task not found")
-	ErrProjectContextNotFound = errors.New("project context not found")
-	ErrCheckpointNotFound     = errors.New("checkpoint not found")
-	ErrCheckpointInvalid      = errors.New("review checkpoint invalid")
-	ErrCheckpointMismatch     = errors.New("review checkpoint mismatch")
-	ErrHumanReviewNotReady    = errors.New("review task is not waiting for human review")
-	ErrReportNotFound         = errors.New("review report not found")
-	ErrReviewSourceMissing    = errors.New("review source content not found")
-	ErrTaskVersionConflict    = errors.New("review task version conflict")
-	ErrTaskAlreadyFinalized   = errors.New("review task already finalized")
-	ErrRerunBlocked           = errors.New("review task rerun blocked")
-	ErrAccessDenied           = errors.New("review access denied")
-	ErrScopeSelectionNeeded   = errors.New("review scope selection required")
-	ErrScopeNotAllowed        = errors.New("review scope not allowed")
+	ErrReviewTaskNotFound          = errors.New("review task not found")
+	ErrProjectContextNotFound      = errors.New("project context not found")
+	ErrCheckpointNotFound          = errors.New("checkpoint not found")
+	ErrCheckpointInvalid           = errors.New("review checkpoint invalid")
+	ErrCheckpointMismatch          = errors.New("review checkpoint mismatch")
+	ErrHumanReviewNotReady         = errors.New("review task is not waiting for human review")
+	ErrArbitrationFeedbackRequired = errors.New("arbitration feedback is required")
+	ErrArbitrationFeedbackInvalid  = errors.New("arbitration feedback is invalid")
+	ErrReportNotFound              = errors.New("review report not found")
+	ErrReviewSourceMissing         = errors.New("review source content not found")
+	ErrTaskVersionConflict         = errors.New("review task version conflict")
+	ErrTaskAlreadyFinalized        = errors.New("review task already finalized")
+	ErrRerunBlocked                = errors.New("review task rerun blocked")
+	ErrAccessDenied                = errors.New("review access denied")
+	ErrScopeSelectionNeeded        = errors.New("review scope selection required")
+	ErrScopeNotAllowed             = errors.New("review scope not allowed")
 )
 
 type ContractType string
@@ -174,17 +176,26 @@ type RiskItem struct {
 
 type SpecialistFinding struct {
 	Agent             SpecialistAgent `json:"agent"`
+	Kind              string          `json:"kind,omitempty"`
 	Summary           string          `json:"summary"`
 	RiskItems         []RiskItem      `json:"risk_items"`
 	Degraded          bool            `json:"degraded,omitempty"`
 	DegradationReason string          `json:"degradation_reason,omitempty"`
 }
 
+type ArbitrationResult struct {
+	Summary          string     `json:"summary"`
+	RiskItems        []RiskItem `json:"risk_items"`
+	PendingQuestions []string   `json:"pending_questions,omitempty"`
+	NeedsHumanReview bool       `json:"needs_human_review"`
+}
+
 type HumanReviewDecision struct {
-	Action    string    `json:"action"`
-	Reviewer  string    `json:"reviewer"`
-	Notes     string    `json:"notes"`
-	DecidedAt time.Time `json:"decided_at"`
+	Action              string              `json:"action"`
+	Reviewer            string              `json:"reviewer"`
+	Notes               string              `json:"notes"`
+	ArbitrationFeedback ArbitrationFeedback `json:"arbitration_feedback,omitempty"`
+	DecidedAt           time.Time           `json:"decided_at"`
 }
 
 type AlertResult struct {
@@ -200,13 +211,18 @@ type ReviewCounts struct {
 }
 
 type ReviewReport struct {
-	TaskID              string       `json:"task_id"`
-	Summary             string       `json:"summary"`
-	RecommendedNextStep string       `json:"recommended_next_step"`
-	Counts              ReviewCounts `json:"counts"`
-	RiskItems           []RiskItem   `json:"risk_items"`
-	HumanReviewApplied  bool         `json:"human_review_applied"`
-	GeneratedAt         time.Time    `json:"generated_at"`
+	TaskID              string              `json:"task_id"`
+	Summary             string              `json:"summary"`
+	ArbitrationSummary  string              `json:"arbitration_summary,omitempty"`
+	ArbitrationReasons  []string            `json:"arbitration_reasons,omitempty"`
+	ArbitrationFeedback ArbitrationFeedback `json:"arbitration_feedback,omitempty"`
+	RecommendedNextStep string              `json:"recommended_next_step"`
+	Counts              ReviewCounts        `json:"counts"`
+	RiskItems           []RiskItem          `json:"risk_items"`
+	PendingQuestions    []string            `json:"pending_questions,omitempty"`
+	HumanReviewApplied  bool                `json:"human_review_applied"`
+	ArbitrationApplied  bool                `json:"arbitration_applied,omitempty"`
+	GeneratedAt         time.Time           `json:"generated_at"`
 }
 
 type ReportFormat string
@@ -247,40 +263,46 @@ type ReviewCheckpoint struct {
 }
 
 type ReviewListFilter struct {
-	Status       TaskStatus   `json:"status"`
-	ContractType ContractType `json:"contract_type"`
-	ContractID   string       `json:"contract_id,omitempty"`
-	ProjectID    string       `json:"project_id,omitempty"`
-	RootTaskID   string       `json:"root_task_id"`
-	ScopeIDs     []string     `json:"scope_ids,omitempty"`
-	Query        string       `json:"query"`
-	Limit        int          `json:"limit"`
+	Status              TaskStatus          `json:"status"`
+	ContractType        ContractType        `json:"contract_type"`
+	ArbitrationApplied  *bool               `json:"arbitration_applied,omitempty"`
+	ArbitrationFeedback ArbitrationFeedback `json:"arbitration_feedback,omitempty"`
+	ContractID          string              `json:"contract_id,omitempty"`
+	ProjectID           string              `json:"project_id,omitempty"`
+	RootTaskID          string              `json:"root_task_id"`
+	ScopeIDs            []string            `json:"scope_ids,omitempty"`
+	Query               string              `json:"query"`
+	Limit               int                 `json:"limit"`
 }
 
 type ReviewTaskSummary struct {
-	TaskID             string             `json:"task_id"`
-	RootTaskID         string             `json:"root_task_id"`
-	ParentTaskID       string             `json:"parent_task_id,omitempty"`
-	ContractID         string             `json:"contract_id"`
-	ProjectID          string             `json:"project_id,omitempty"`
-	ProjectName        string             `json:"project_name,omitempty"`
-	ScopeID            string             `json:"scope_id,omitempty"`
-	Revision           int                `json:"revision"`
-	Version            int64              `json:"version"`
-	ContractName       string             `json:"contract_name"`
-	ContractType       ContractType       `json:"contract_type"`
-	Status             TaskStatus         `json:"status"`
-	CurrentStage       ReviewStage        `json:"current_stage"`
-	NeedsHumanReview   bool               `json:"needs_human_review"`
-	HumanReviewApplied bool               `json:"human_review_applied,omitempty"`
-	HighRiskCount      int                `json:"high_risk_count"`
-	MediumRiskCount    int                `json:"medium_risk_count"`
-	LowRiskCount       int                `json:"low_risk_count"`
-	ReportSummary      string             `json:"report_summary,omitempty"`
-	ContentExcerpt     string             `json:"content_excerpt,omitempty"`
-	Runtime            ReviewRuntimeState `json:"runtime"`
-	CreatedAt          time.Time          `json:"created_at"`
-	UpdatedAt          time.Time          `json:"updated_at"`
+	TaskID              string              `json:"task_id"`
+	RootTaskID          string              `json:"root_task_id"`
+	ParentTaskID        string              `json:"parent_task_id,omitempty"`
+	ContractID          string              `json:"contract_id"`
+	ProjectID           string              `json:"project_id,omitempty"`
+	ProjectName         string              `json:"project_name,omitempty"`
+	ScopeID             string              `json:"scope_id,omitempty"`
+	Revision            int                 `json:"revision"`
+	Version             int64               `json:"version"`
+	ContractName        string              `json:"contract_name"`
+	ContractType        ContractType        `json:"contract_type"`
+	Status              TaskStatus          `json:"status"`
+	CurrentStage        ReviewStage         `json:"current_stage"`
+	NeedsHumanReview    bool                `json:"needs_human_review"`
+	HumanReviewApplied  bool                `json:"human_review_applied,omitempty"`
+	ArbitrationApplied  bool                `json:"arbitration_applied,omitempty"`
+	ArbitrationFeedback ArbitrationFeedback `json:"arbitration_feedback,omitempty"`
+	HighRiskCount       int                 `json:"high_risk_count"`
+	MediumRiskCount     int                 `json:"medium_risk_count"`
+	LowRiskCount        int                 `json:"low_risk_count"`
+	ReportSummary       string              `json:"report_summary,omitempty"`
+	ArbitrationSummary  string              `json:"arbitration_summary,omitempty"`
+	ArbitrationReasons  []string            `json:"arbitration_reasons,omitempty"`
+	ContentExcerpt      string              `json:"content_excerpt,omitempty"`
+	Runtime             ReviewRuntimeState  `json:"runtime"`
+	CreatedAt           time.Time           `json:"created_at"`
+	UpdatedAt           time.Time           `json:"updated_at"`
 }
 
 type ReviewRuntimeState struct {
@@ -309,10 +331,17 @@ type ReviewContractTypeCounts struct {
 }
 
 type ReviewAutomationCounts struct {
-	MeasuredTotal          int     `json:"measured_total"`
-	AutoCompleted          int     `json:"auto_completed"`
-	EscalatedToHumanReview int     `json:"escalated_to_human_review"`
-	AutoCompletionRate     float64 `json:"auto_completion_rate"`
+	MeasuredTotal            int     `json:"measured_total"`
+	AutoCompleted            int     `json:"auto_completed"`
+	EscalatedToHumanReview   int     `json:"escalated_to_human_review"`
+	ArbitrationApplied       int     `json:"arbitration_applied"`
+	ArbitrationCorrect       int     `json:"arbitration_correct"`
+	ArbitrationInsufficient  int     `json:"arbitration_insufficient"`
+	ArbitrationWrong         int     `json:"arbitration_wrong"`
+	ArbitrationRate          float64 `json:"arbitration_rate"`
+	ArbitratedEscalated      int     `json:"arbitrated_escalated_to_human_review"`
+	ArbitratedEscalationRate float64 `json:"arbitrated_escalation_rate"`
+	AutoCompletionRate       float64 `json:"auto_completion_rate"`
 }
 
 type ReviewAdminOverview struct {
@@ -390,25 +419,27 @@ type ContractReviewTask struct {
 
 func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 	summary := ReviewTaskSummary{
-		TaskID:             t.TaskID,
-		RootTaskID:         t.RootTaskID,
-		ParentTaskID:       t.ParentTaskID,
-		ContractID:         t.ContractID,
-		ProjectID:          t.ProjectID,
-		ProjectName:        t.ProjectName,
-		ScopeID:            t.ScopeID,
-		Revision:           t.Revision,
-		Version:            t.Version,
-		ContractName:       t.ContractName,
-		ContractType:       t.ContractType,
-		Status:             t.Status,
-		CurrentStage:       t.CurrentStage,
-		NeedsHumanReview:   t.NeedsHumanReview,
-		HumanReviewApplied: t.humanReviewApplied(),
-		Runtime:            ReviewRuntimeStateFromTask(t),
-		CreatedAt:          t.CreatedAt,
-		UpdatedAt:          t.UpdatedAt,
-		ContentExcerpt:     taskContentExcerpt(t.OriginalText),
+		TaskID:              t.TaskID,
+		RootTaskID:          t.RootTaskID,
+		ParentTaskID:        t.ParentTaskID,
+		ContractID:          t.ContractID,
+		ProjectID:           t.ProjectID,
+		ProjectName:         t.ProjectName,
+		ScopeID:             t.ScopeID,
+		Revision:            t.Revision,
+		Version:             t.Version,
+		ContractName:        t.ContractName,
+		ContractType:        t.ContractType,
+		Status:              t.Status,
+		CurrentStage:        t.CurrentStage,
+		NeedsHumanReview:    t.NeedsHumanReview,
+		HumanReviewApplied:  t.humanReviewApplied(),
+		ArbitrationApplied:  t.arbitrationApplied(),
+		ArbitrationFeedback: t.arbitrationFeedback(),
+		Runtime:             ReviewRuntimeStateFromTask(t),
+		CreatedAt:           t.CreatedAt,
+		UpdatedAt:           t.UpdatedAt,
+		ContentExcerpt:      taskContentExcerpt(t.OriginalText),
 	}
 
 	for _, item := range t.RiskItems {
@@ -424,6 +455,8 @@ func (t *ContractReviewTask) Summary() ReviewTaskSummary {
 
 	if t.Report != nil {
 		summary.ReportSummary = t.Report.Summary
+		summary.ArbitrationSummary = t.Report.ArbitrationSummary
+		summary.ArbitrationReasons = append([]string(nil), t.Report.ArbitrationReasons...)
 	}
 
 	return summary
@@ -437,6 +470,38 @@ func (t *ContractReviewTask) humanReviewApplied() bool {
 		return true
 	}
 	return t.Report != nil && t.Report.HumanReviewApplied
+}
+
+func (t *ContractReviewTask) arbitrationApplied() bool {
+	if t == nil {
+		return false
+	}
+	if t.Report != nil && t.Report.ArbitrationApplied {
+		return true
+	}
+	for _, finding := range t.Findings {
+		if finding.Kind == "arbitration" {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *ContractReviewTask) ArbitrationFeedback() ArbitrationFeedback {
+	if t == nil {
+		return ""
+	}
+	if t.HumanDecision != nil {
+		return NormalizeArbitrationFeedback(string(t.HumanDecision.ArbitrationFeedback))
+	}
+	if t.Report != nil {
+		return NormalizeArbitrationFeedback(string(t.Report.ArbitrationFeedback))
+	}
+	return ""
+}
+
+func (t *ContractReviewTask) arbitrationFeedback() ArbitrationFeedback {
+	return t.ArbitrationFeedback()
 }
 
 func ReviewRuntimeStateFromTask(task *ContractReviewTask) ReviewRuntimeState {
@@ -494,10 +559,32 @@ type CreateReviewRequest struct {
 }
 
 type ResumeReviewRequest struct {
-	Reviewer       string `json:"reviewer"`
-	Action         string `json:"action"`
-	Notes          string `json:"notes"`
-	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	Reviewer            string `json:"reviewer"`
+	Action              string `json:"action"`
+	Notes               string `json:"notes"`
+	ArbitrationFeedback string `json:"arbitration_feedback,omitempty"`
+	IdempotencyKey      string `json:"idempotency_key,omitempty"`
+}
+
+type ArbitrationFeedback string
+
+const (
+	ArbitrationFeedbackCorrect      ArbitrationFeedback = "correct"
+	ArbitrationFeedbackInsufficient ArbitrationFeedback = "insufficient"
+	ArbitrationFeedbackWrong        ArbitrationFeedback = "wrong"
+)
+
+func NormalizeArbitrationFeedback(value string) ArbitrationFeedback {
+	switch strings.TrimSpace(strings.ToLower(value)) {
+	case string(ArbitrationFeedbackCorrect):
+		return ArbitrationFeedbackCorrect
+	case string(ArbitrationFeedbackInsufficient):
+		return ArbitrationFeedbackInsufficient
+	case string(ArbitrationFeedbackWrong):
+		return ArbitrationFeedbackWrong
+	default:
+		return ArbitrationFeedback("")
+	}
 }
 
 func taskContentExcerpt(text string) string {

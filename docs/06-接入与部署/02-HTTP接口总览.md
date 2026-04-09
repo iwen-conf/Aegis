@@ -73,6 +73,10 @@ JSON 字段：
 
 - `status`
 - `contract_type`
+- `arbitration_applied`
+- `arbitration_feedback`
+- `contract_id`
+- `project_id`
 - `q`
 - `limit`
 
@@ -134,6 +138,7 @@ JSON 字段：
 | `reviewer` | 否 | 处理人名称 |
 | `action` | 是 | 如 `approved`、`needs_changes`、`rejected` |
 | `notes` | 否 | 处理备注 |
+| `arbitration_feedback` | 条件必填 | 当任务已经触发仲裁时必填，可选值为 `correct`、`insufficient`、`wrong` |
 
 ### `POST /v1/reviews/{taskID}/rerun`
 
@@ -156,7 +161,7 @@ JSON 字段：
 返回特点：
 
 - `recent_items[*]` 和 `human_review_queue[*]` 都带 `runtime` 快照。
-- `automation_counts` 会返回自动完成数、人工升级数和当前自动完成率。
+- `automation_counts` 会返回自动完成数、人工升级数、仲裁命中情况，以及人工回写的仲裁反馈统计。
 
 ### `GET /v1/admin/queues/human-review`
 
@@ -217,7 +222,7 @@ JSON 字段：
 说明：读取当前服务端生效的模型设置  
 返回特点：
 
-- `provider` 表示当前是 `rulebased` 还是 `openai_compatible`
+- `provider` 表示当前是 `rulebased`、`openai_compatible`、`anthropic`、`gemini` 还是 `xai`
 - `api_key_configured` 只表示是否已保存访问密钥，不会回传密钥明文
 
 ### `PUT /v1/admin/settings/llm`
@@ -229,6 +234,7 @@ JSON 字段：
 - `base_url`
 - `api_key`
 - `model`
+- `agent_profiles`
 - `keep_existing_api_key`
 - `clear_api_key`
 
@@ -238,6 +244,7 @@ JSON 字段：
 适用场景：
 
 - 工作台设置页点击“读取模型”
+- 工作台为某位专家的独立档案读取模型
 - 对接新的 OpenAI 兼容服务时先确认可用模型名
 
 ## 示例集合

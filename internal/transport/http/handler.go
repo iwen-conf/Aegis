@@ -67,12 +67,14 @@ type createReviewRequest struct {
 }
 
 type listReviewsQuery struct {
-	Status       string
-	ContractType string
-	ContractID   string
-	ProjectID    string
-	Query        string
-	Limit        int
+	Status              string
+	ContractType        string
+	ArbitrationApplied  *bool
+	ArbitrationFeedback string
+	ContractID          string
+	ProjectID           string
+	Query               string
+	Limit               int
 }
 
 type listKnowledgeQuery struct {
@@ -88,9 +90,10 @@ type upsertKnowledgeRequest struct {
 }
 
 type resumeReviewRequest struct {
-	Reviewer string `json:"reviewer"`
-	Action   string `json:"action"`
-	Notes    string `json:"notes"`
+	Reviewer            string `json:"reviewer"`
+	Action              string `json:"action"`
+	Notes               string `json:"notes"`
+	ArbitrationFeedback string `json:"arbitration_feedback"`
 }
 
 var trustedClientMessages = map[string]struct{}{
@@ -124,6 +127,11 @@ var trustedClientMessages = map[string]struct{}{
 	"当前报告导出格式暂不支持":                               {},
 	"启用外部模型前，请先填写访问密钥。":                          {},
 	"启用外部模型前，请先选择模型。":                            {},
+	"启用外部模型前，请先设置默认模型，或为每位专家分别选择模型。":             {},
+	"存在不受支持的专家模型绑定，请仅保留法务、财务和商务专家。":              {},
+	"当前专家尚未绑定模型，请先完善模型设置。":                       {},
+	"请先补全模型服务地址，再读取模型列表。":                        {},
+	"请先启用该专家的独立模型配置，再读取模型列表。":                    {},
 	"当前模型接入方式不受支持。":                              {},
 	"当前内置审查模式不需要读取外部模型列表。":                       {},
 	"请先填写访问密钥，再读取模型列表。":                          {},
@@ -702,11 +710,17 @@ func parseCreateReviewRequest(c *app.RequestContext) (domain.CreateReviewRequest
 func (h *Handler) handleListReviews(ctx context.Context, c *app.RequestContext) {
 	principal := currentAccessPrincipal(ctx)
 	query := listReviewsQuery{
-		Status:       strings.TrimSpace(c.Query("status")),
-		ContractType: strings.TrimSpace(c.Query("contract_type")),
-		ContractID:   strings.TrimSpace(c.Query("contract_id")),
-		ProjectID:    strings.TrimSpace(c.Query("project_id")),
-		Query:        strings.TrimSpace(c.Query("q")),
+		Status:              strings.TrimSpace(c.Query("status")),
+		ContractType:        strings.TrimSpace(c.Query("contract_type")),
+		ArbitrationFeedback: strings.TrimSpace(c.Query("arbitration_feedback")),
+		ContractID:          strings.TrimSpace(c.Query("contract_id")),
+		ProjectID:           strings.TrimSpace(c.Query("project_id")),
+		Query:               strings.TrimSpace(c.Query("q")),
+	}
+	if raw := strings.TrimSpace(c.Query("arbitration_applied")); raw != "" {
+		if parsed, err := strconv.ParseBool(raw); err == nil {
+			query.ArbitrationApplied = &parsed
+		}
 	}
 
 	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
@@ -716,13 +730,15 @@ func (h *Handler) handleListReviews(ctx context.Context, c *app.RequestContext) 
 	}
 
 	items, err := h.reviewService.ListReviews(ctx, domain.ReviewListFilter{
-		Status:       domain.TaskStatus(query.Status),
-		ContractType: domain.NormalizeContractType(query.ContractType),
-		ContractID:   query.ContractID,
-		ProjectID:    query.ProjectID,
-		ScopeIDs:     principal.AllowedScopeIDs(),
-		Query:        query.Query,
-		Limit:        query.Limit,
+		Status:              domain.TaskStatus(query.Status),
+		ContractType:        domain.NormalizeContractType(query.ContractType),
+		ArbitrationApplied:  query.ArbitrationApplied,
+		ArbitrationFeedback: domain.NormalizeArbitrationFeedback(query.ArbitrationFeedback),
+		ContractID:          query.ContractID,
+		ProjectID:           query.ProjectID,
+		ScopeIDs:            principal.AllowedScopeIDs(),
+		Query:               query.Query,
+		Limit:               query.Limit,
 	})
 	if err != nil {
 		h.logger.Error("review.list_failed", "error", err)
@@ -922,10 +938,11 @@ func (h *Handler) handleResumeReview(ctx context.Context, c *app.RequestContext)
 	}
 
 	task, runtime, err := h.reviewRunner.Resume(ctx, taskID, domain.ResumeReviewRequest{
-		Reviewer:       resolvedReviewerName(principal, request.Reviewer),
-		Action:         request.Action,
-		Notes:          request.Notes,
-		IdempotencyKey: strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))),
+		Reviewer:            resolvedReviewerName(principal, request.Reviewer),
+		Action:              request.Action,
+		Notes:               request.Notes,
+		ArbitrationFeedback: request.ArbitrationFeedback,
+		IdempotencyKey:      strings.TrimSpace(string(c.GetHeader("Idempotency-Key"))),
 	})
 	if err != nil {
 		h.writeDomainError(c, err)
@@ -976,6 +993,10 @@ func (h *Handler) writeDomainError(c *app.RequestContext, err error) {
 		writeError(c, consts.StatusNotFound, "当前任务的审查报告尚未生成。")
 	case errors.Is(err, domain.ErrHumanReviewNotReady):
 		writeError(c, consts.StatusConflict, "当前任务暂不需要人工复核。")
+	case errors.Is(err, domain.ErrArbitrationFeedbackRequired):
+		writeError(c, consts.StatusBadRequest, "这份合同已经过仲裁，请补充你对仲裁判断的反馈。")
+	case errors.Is(err, domain.ErrArbitrationFeedbackInvalid):
+		writeError(c, consts.StatusBadRequest, "仲裁判断反馈无法识别，请重新选择后再提交。")
 	case errors.Is(err, domain.ErrCheckpointNotFound):
 		writeError(c, consts.StatusConflict, "当前任务缺少可恢复的复核记录。")
 	case errors.Is(err, domain.ErrCheckpointInvalid):
@@ -1136,6 +1157,18 @@ func clientErrorMessage(err error, fallback string) string {
 		return message
 	}
 	if strings.HasPrefix(message, "提示词配置缺少 ") {
+		return message
+	}
+	if strings.HasPrefix(message, "请先补全") {
+		return message
+	}
+	if strings.Contains(message, "服务返回错误：") {
+		return message
+	}
+	if strings.Contains(message, "服务暂时无法连接，请检查服务地址和网络后重试。") {
+		return message
+	}
+	if strings.Contains(message, "服务返回了 ") && strings.Contains(message, " 状态，请检查访问权限和请求配置后重试。") {
 		return message
 	}
 

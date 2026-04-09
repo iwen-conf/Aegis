@@ -24,9 +24,10 @@ func TestPrepareReviewResumeNormalizesDecision(t *testing.T) {
 	}
 
 	input, err := PrepareReviewResume(task, checkpoint, domain.HumanReviewDecision{
-		Action:   "NEEDS_CHANGES",
-		Reviewer: " ",
-		Notes:    "  请补充分期付款条款。 ",
+		Action:              "NEEDS_CHANGES",
+		Reviewer:            " ",
+		Notes:               "  请补充分期付款条款。 ",
+		ArbitrationFeedback: domain.ArbitrationFeedbackWrong,
 	})
 	if err != nil {
 		t.Fatalf("PrepareReviewResume() returned error: %v", err)
@@ -39,6 +40,9 @@ func TestPrepareReviewResumeNormalizesDecision(t *testing.T) {
 	}
 	if input.Decision.Notes != "请补充分期付款条款。" {
 		t.Fatalf("expected trimmed notes, got %q", input.Decision.Notes)
+	}
+	if input.Decision.ArbitrationFeedback != domain.ArbitrationFeedbackWrong {
+		t.Fatalf("expected arbitration feedback to be preserved, got %q", input.Decision.ArbitrationFeedback)
 	}
 	if input.Checkpoint.TaskID != task.TaskID {
 		t.Fatalf("expected checkpoint task id %s, got %s", task.TaskID, input.Checkpoint.TaskID)

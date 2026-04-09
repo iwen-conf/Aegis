@@ -13,12 +13,21 @@ import (
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/domain"
 	"gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/infrastructure/memory"
 	rulebasedmodel "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/infrastructure/model/rulebased"
+	workflowmapping "gitea.ezer.heiyu.space/iwen-conf/Aegis/internal/workflow/mapping"
 )
 
 type engineHarness struct {
 	engine          *Engine
 	taskStore       *memory.TaskStore
 	checkpointStore *memory.CheckpointStore
+}
+
+type stubArbiter struct {
+	result domain.ArbitrationResult
+}
+
+func (s *stubArbiter) Arbitrate(context.Context, *domain.ContractReviewTask, []domain.SpecialistFinding) (domain.ArbitrationResult, error) {
+	return s.result, nil
 }
 
 func TestExecuteCompletesStandardContract(t *testing.T) {
@@ -171,6 +180,166 @@ func TestResumeContinuesFromCheckpoint(t *testing.T) {
 	}
 }
 
+func TestAggregateNodeAddsCrossReviewQuestionsForCoupledRisks(t *testing.T) {
+	h := newEngineHarness(t)
+	task := newTestTask("跨域耦合合同")
+	payload := map[string]any{
+		workflowmapping.TaskKey: task,
+		"legal": domain.SpecialistFinding{
+			Agent:   domain.SpecialistAgentLegal,
+			Summary: "法务认为源码归属需要重点复核。",
+			RiskItems: []domain.RiskItem{
+				{
+					Title:          "源代码归属存在重大风险",
+					Description:    "源码归乙方所有。",
+					Recommendation: "请明确源码和知识产权归属。",
+					SourceAgent:    domain.SpecialistAgentLegal,
+				},
+			},
+		},
+		"finance": domain.SpecialistFinding{
+			Agent:   domain.SpecialistAgentFinance,
+			Summary: "财务认为付款安排明显前置。",
+			RiskItems: []domain.RiskItem{
+				{
+					Title:          "付款安排过于前置",
+					Description:    "合同要求一次性全额付款。",
+					Recommendation: "请按里程碑拆分付款节点。",
+					SourceAgent:    domain.SpecialistAgentFinance,
+				},
+			},
+		},
+		"business": domain.SpecialistFinding{
+			Agent:   domain.SpecialistAgentBiz,
+			Summary: "商务认为交付与验收条件都不够完整。",
+			RiskItems: []domain.RiskItem{
+				{
+					Title:          "交付范围不够完整",
+					Description:    "合同未清晰列出源码和文档交付物。",
+					Recommendation: "请补充交付清单。",
+					SourceAgent:    domain.SpecialistAgentBiz,
+				},
+				{
+					Title:          "验收规则偏向单方",
+					Description:    "交付即视为验收。",
+					Recommendation: "请增加验收周期。",
+					SourceAgent:    domain.SpecialistAgentBiz,
+				},
+			},
+		},
+	}
+
+	nextPayload, err := h.engine.aggregateNode(context.Background(), payload)
+	if err != nil {
+		t.Fatalf("aggregateNode() returned error: %v", err)
+	}
+
+	aggregatedTask, err := workflowmapping.Task(nextPayload)
+	if err != nil {
+		t.Fatalf("mapping.Task() returned error: %v", err)
+	}
+	if !aggregatedTask.NeedsHumanReview {
+		t.Fatal("expected cross-review aggregation to require human review")
+	}
+	if len(aggregatedTask.PendingQuestions) < 2 {
+		t.Fatalf("expected cross-review pending questions, got %#v", aggregatedTask.PendingQuestions)
+	}
+
+	var hasPaymentDelivery bool
+	var hasOwnershipDelivery bool
+	for _, item := range aggregatedTask.RiskItems {
+		if item.SourceAgent != domain.SpecialistAgentSystem {
+			continue
+		}
+		switch item.Title {
+		case "付款与交付条件需要交叉复核":
+			hasPaymentDelivery = true
+		case "交付成果与权属约定需要交叉复核":
+			hasOwnershipDelivery = true
+		}
+	}
+
+	if !hasPaymentDelivery {
+		t.Fatal("expected payment/delivery cross-review risk item")
+	}
+	if !hasOwnershipDelivery {
+		t.Fatal("expected ownership/delivery cross-review risk item")
+	}
+}
+
+func TestAggregateNodeAppendsArbitrationFinding(t *testing.T) {
+	taskStore := memory.NewTaskStore()
+	checkpointStore := memory.NewCheckpointStore()
+	knowledgeLibrary := retriever.NewLibrary()
+	specialistReviewer := rulebasedmodel.NewReviewer(knowledgeLibrary, knowledgeLibrary)
+
+	engine, err := NewEngine(
+		parser.NewTextParser(),
+		rules.NewEvaluator(),
+		specialistReviewer,
+		&stubArbiter{
+			result: domain.ArbitrationResult{
+				Summary:          "系统复核认为法务与商务结论存在联动风险。",
+				NeedsHumanReview: true,
+				PendingQuestions: []string{"请确认交付成果与知识产权归属是否一致。"},
+				RiskItems: []domain.RiskItem{
+					{
+						Title:          "仲裁复核发现跨域联动风险",
+						RiskLevel:      domain.RiskLevelHigh,
+						Description:    "系统复核认为交付成果与归属条款存在联动风险。",
+						Recommendation: "请人工确认归属和交付范围是否一致。",
+						SourceAgent:    domain.SpecialistAgentSystem,
+					},
+				},
+			},
+		},
+		alert.NewDispatcher(),
+		reporter.NewBuilder(),
+		taskStore,
+		checkpointStore,
+	)
+	if err != nil {
+		t.Fatalf("NewEngine() returned error: %v", err)
+	}
+
+	task := newTestTask("仲裁复核合同")
+	payload := map[string]any{
+		workflowmapping.TaskKey: task,
+		"legal":                 domain.SpecialistFinding{Agent: domain.SpecialistAgentLegal, Summary: "法务结论"},
+		"finance":               domain.SpecialistFinding{Agent: domain.SpecialistAgentFinance, Summary: "财务结论"},
+		"business":              domain.SpecialistFinding{Agent: domain.SpecialistAgentBiz, Summary: "商务结论"},
+	}
+
+	nextPayload, err := engine.aggregateNode(context.Background(), payload)
+	if err != nil {
+		t.Fatalf("aggregateNode() returned error: %v", err)
+	}
+
+	aggregatedTask, err := workflowmapping.Task(nextPayload)
+	if err != nil {
+		t.Fatalf("mapping.Task() returned error: %v", err)
+	}
+	if !aggregatedTask.NeedsHumanReview {
+		t.Fatal("expected arbitration to force human review")
+	}
+	if len(aggregatedTask.Findings) != 4 {
+		t.Fatalf("expected arbitration finding to be appended, got %d findings", len(aggregatedTask.Findings))
+	}
+	lastFinding := aggregatedTask.Findings[len(aggregatedTask.Findings)-1]
+	if lastFinding.Agent != domain.SpecialistAgentSystem {
+		t.Fatalf("expected last finding to come from system arbitration, got %s", lastFinding.Agent)
+	}
+	if lastFinding.Kind != "arbitration" {
+		t.Fatalf("expected arbitration finding kind, got %q", lastFinding.Kind)
+	}
+	if lastFinding.Summary != "系统复核认为法务与商务结论存在联动风险。" {
+		t.Fatalf("unexpected arbitration summary %q", lastFinding.Summary)
+	}
+	if len(aggregatedTask.PendingQuestions) == 0 {
+		t.Fatal("expected arbitration pending question to be appended")
+	}
+}
+
 func TestExecuteMarksTimedOutTaskAsFailed(t *testing.T) {
 	h := newEngineHarness(t)
 	task := newTestTask("超时合同")
@@ -207,6 +376,7 @@ func newEngineHarness(t *testing.T) *engineHarness {
 		parser.NewTextParser(),
 		rules.NewEvaluator(),
 		specialistReviewer,
+		nil,
 		alert.NewDispatcher(),
 		reporter.NewBuilder(),
 		taskStore,

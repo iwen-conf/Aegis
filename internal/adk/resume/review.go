@@ -52,6 +52,7 @@ func PrepareReviewResume(task *domain.ContractReviewTask, checkpoint *domain.Rev
 	normalized.Action = NormalizeAction(decision.Action)
 	normalized.Reviewer = strings.TrimSpace(decision.Reviewer)
 	normalized.Notes = strings.TrimSpace(decision.Notes)
+	normalized.ArbitrationFeedback = domain.NormalizeArbitrationFeedback(string(decision.ArbitrationFeedback))
 	if normalized.Reviewer == "" {
 		normalized.Reviewer = "人工复核"
 	}

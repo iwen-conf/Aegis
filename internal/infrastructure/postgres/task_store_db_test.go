@@ -73,6 +73,22 @@ func TestTaskStoreSaveGetAndListWithMockPool(t *testing.T) {
 		t.Fatalf("expected one listed task, got %#v", items)
 	}
 
+	arbitrationApplied := true
+	mock.ExpectQuery("SELECT payload").
+		WithArgs(arbitrationApplied, 5).
+		WillReturnRows(pgxmock.NewRows([]string{"payload"}).AddRow(payload))
+
+	items, err = store.List(context.Background(), domain.ReviewListFilter{
+		ArbitrationApplied: &arbitrationApplied,
+		Limit:              5,
+	})
+	if err != nil {
+		t.Fatalf("List returned error: %v", err)
+	}
+	if len(items) != 1 || items[0].TaskID != task.TaskID {
+		t.Fatalf("expected one arbitrated listed task, got %#v", items)
+	}
+
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet mock expectations: %v", err)
 	}

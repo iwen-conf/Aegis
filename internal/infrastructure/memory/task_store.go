@@ -218,6 +218,16 @@ func matchesTaskFilter(task *domain.ContractReviewTask, filter domain.ReviewList
 	if filter.ContractType != "" && filter.ContractType != domain.ContractTypeUnknown && task.ContractType != filter.ContractType {
 		return false
 	}
+	if filter.ArbitrationApplied != nil {
+		if task.Summary().ArbitrationApplied != *filter.ArbitrationApplied {
+			return false
+		}
+	}
+	if filter.ArbitrationFeedback != "" {
+		if task.Summary().ArbitrationFeedback != filter.ArbitrationFeedback {
+			return false
+		}
+	}
 	if filter.ContractID != "" {
 		taskContractID := strings.TrimSpace(task.ContractID)
 		if taskContractID == "" {

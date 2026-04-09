@@ -13,7 +13,7 @@
 - 专家提示词管理：运行时调整法务、财务、商务专家口径
 - 访问控制：支持角色化口令和业务范围隔离
 - 通知：本地回退或 Redis 幂等保护的 Webhook
-- 模型：`rulebased` 或 `openai_compatible`
+- 模型：`rulebased`、`openai_compatible`、`anthropic`、`gemini`、`xai`
 - 外部模型韧性：限流、指数退避重试、失败后降级为基础复核
 - 检索：`embedded`、`file`、`postgres`、`vectorstore`，统一走关键词提炼、候选筛选和块级重排，并支持可切换的 embedding provider 与向量/混合召回
 

@@ -23,6 +23,7 @@ type Engine struct {
 	parser          ports.DocumentParser
 	rules           ports.RuleEvaluator
 	reviewer        ports.SpecialistReviewer
+	arbiter         ports.FindingArbiter
 	alerts          ports.AlertDispatcher
 	reporter        ports.Reporter
 	taskStore       ports.TaskStore
@@ -46,6 +47,7 @@ func NewEngine(
 	parser ports.DocumentParser,
 	rules ports.RuleEvaluator,
 	reviewer ports.SpecialistReviewer,
+	arbiter ports.FindingArbiter,
 	alerts ports.AlertDispatcher,
 	reporter ports.Reporter,
 	taskStore ports.TaskStore,
@@ -55,6 +57,7 @@ func NewEngine(
 		parser:          parser,
 		rules:           rules,
 		reviewer:        reviewer,
+		arbiter:         arbiter,
 		alerts:          alerts,
 		reporter:        reporter,
 		taskStore:       taskStore,
@@ -287,7 +290,7 @@ func (e *Engine) specialistNode(agent domain.SpecialistAgent) compose.InvokeWOOp
 	}
 }
 
-func (e *Engine) aggregateNode(_ context.Context, payload map[string]any) (map[string]any, error) {
+func (e *Engine) aggregateNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
 	task, err := workflowmapping.Task(payload)
 	if err != nil {
 		return nil, err
@@ -314,13 +317,43 @@ func (e *Engine) aggregateNode(_ context.Context, payload map[string]any) (map[s
 		}
 	}
 
-	task.NeedsHumanReview = task.NeedsHumanReview || requiresHumanReview(task.RiskItems) || hasDegradedFinding(findings)
+	crossReview := buildCrossReviewResult(findings)
+	task.RiskItems = append(task.RiskItems, crossReview.RiskItems...)
+	task.PendingQuestions = appendUniqueStrings(task.PendingQuestions, crossReview.PendingQuestions...)
+	if arbitrationResult, err := e.runArbitration(ctx, task, findings); err == nil {
+		if strings.TrimSpace(arbitrationResult.Summary) != "" || len(arbitrationResult.RiskItems) > 0 {
+			task.Findings = append(task.Findings, domain.SpecialistFinding{
+				Agent:     domain.SpecialistAgentSystem,
+				Kind:      "arbitration",
+				Summary:   arbitrationResult.Summary,
+				RiskItems: arbitrationResult.RiskItems,
+			})
+		}
+		task.RiskItems = append(task.RiskItems, arbitrationResult.RiskItems...)
+		task.PendingQuestions = appendUniqueStrings(task.PendingQuestions, arbitrationResult.PendingQuestions...)
+		crossReview.NeedsHumanReview = crossReview.NeedsHumanReview || arbitrationResult.NeedsHumanReview
+		task.AddEvent(domain.TaskEventAggregateCompleted, domain.StageAggregate, "系统已完成二次仲裁。", map[string]string{
+			"arbitration_items":  fmt.Sprintf("%d", len(arbitrationResult.RiskItems)),
+			"arbitration_review": fmt.Sprintf("%t", arbitrationResult.NeedsHumanReview),
+		})
+	}
+
+	task.NeedsHumanReview = task.NeedsHumanReview || crossReview.NeedsHumanReview || requiresHumanReview(task.RiskItems) || hasDegradedFinding(findings)
 	task.AddEvent(domain.TaskEventAggregateCompleted, domain.StageAggregate, "聚合与仲裁完成。", map[string]string{
 		"needs_human_review": fmt.Sprintf("%t", task.NeedsHumanReview),
 		"risk_items":         fmt.Sprintf("%d", len(task.RiskItems)),
+		"cross_review_items": fmt.Sprintf("%d", len(crossReview.RiskItems)),
 	})
 	task.UpdatedAt = time.Now()
 	return workflowmapping.TaskPayload(task), nil
+}
+
+func (e *Engine) runArbitration(ctx context.Context, task *domain.ContractReviewTask, findings []domain.SpecialistFinding) (domain.ArbitrationResult, error) {
+	if e.arbiter == nil {
+		return domain.ArbitrationResult{}, nil
+	}
+
+	return e.arbiter.Arbitrate(ctx, cloneTaskForSpecialist(task), cloneFindings(findings))
 }
 
 func (e *Engine) notifyNode(ctx context.Context, payload map[string]any) (map[string]any, error) {
@@ -471,8 +504,9 @@ func applyHumanDecision(task *domain.ContractReviewTask, decision domain.HumanRe
 	task.NeedsHumanReview = false
 	task.LastError = ""
 	task.AddEvent(domain.TaskEventHumanReviewCompleted, domain.StageHumanReview, "人工复核已完成。", map[string]string{
-		"action":   decision.Action,
-		"reviewer": decision.Reviewer,
+		"action":               decision.Action,
+		"reviewer":             decision.Reviewer,
+		"arbitration_feedback": string(decision.ArbitrationFeedback),
 	})
 
 	if decision.Action == "rejected" || decision.Action == "needs_changes" {
@@ -491,6 +525,7 @@ func applyHumanDecision(task *domain.ContractReviewTask, decision domain.HumanRe
 func normalizeHumanDecision(decision domain.HumanReviewDecision) domain.HumanReviewDecision {
 	normalized := decision
 	normalized.Action = adkresume.NormalizeAction(decision.Action)
+	normalized.ArbitrationFeedback = domain.NormalizeArbitrationFeedback(string(decision.ArbitrationFeedback))
 	if normalized.Reviewer == "" {
 		normalized.Reviewer = "人工复核"
 	}
@@ -576,6 +611,173 @@ func hasDegradedFinding(findings []domain.SpecialistFinding) bool {
 		}
 	}
 	return false
+}
+
+type crossReviewResult struct {
+	RiskItems        []domain.RiskItem
+	PendingQuestions []string
+	NeedsHumanReview bool
+}
+
+func buildCrossReviewResult(findings []domain.SpecialistFinding) crossReviewResult {
+	result := crossReviewResult{}
+	indexed := indexFindingsByAgent(findings)
+
+	finance := indexed[domain.SpecialistAgentFinance]
+	biz := indexed[domain.SpecialistAgentBiz]
+	legal := indexed[domain.SpecialistAgentLegal]
+
+	if hasTopic(finance, "payment") && (hasTopic(biz, "delivery") || hasTopic(biz, "acceptance")) {
+		result.RiskItems = append(result.RiskItems, systemCrossReviewRiskItem(
+			domain.RiskLevelHigh,
+			"付款与交付条件需要交叉复核",
+			"财务结论与商务结论同时指出了付款、交付或验收条件中的高关注问题，系统无法直接确认各节点是否一致。",
+			"请确认付款节点是否与交付和验收节点逐项绑定，再决定是否继续推进签署。",
+			collectCrossReviewEvidence(finance, biz),
+		))
+		result.PendingQuestions = append(result.PendingQuestions, "请确认付款节点是否与交付、验收节点逐项对应，避免先付款后补交付。")
+		result.NeedsHumanReview = true
+	}
+
+	if (hasTopic(legal, "source_code") || hasTopic(legal, "intellectual_property")) && (hasTopic(biz, "delivery") || hasTopic(biz, "deliverables")) {
+		result.RiskItems = append(result.RiskItems, systemCrossReviewRiskItem(
+			domain.RiskLevelHigh,
+			"交付成果与权属约定需要交叉复核",
+			"法务结论与商务结论同时指出了交付物范围和成果权属方面的风险，系统无法直接确认交付清单与归属约定是否一致。",
+			"请确认源码、文档和其他交付成果的归属、使用权和维护责任是否逐项写清。",
+			collectCrossReviewEvidence(legal, biz),
+		))
+		result.PendingQuestions = append(result.PendingQuestions, "请确认交付物清单与源码、知识产权归属是否一致，避免交付后仍无法使用或维护。")
+		result.NeedsHumanReview = true
+	}
+
+	if hasTopic(legal, "liability") && hasTopic(finance, "payment") {
+		result.RiskItems = append(result.RiskItems, systemCrossReviewRiskItem(
+			domain.RiskLevelMedium,
+			"责任边界与付款条件需要联合复核",
+			"法务结论与财务结论同时出现高关注问题，系统建议在签署前联合确认违约责任、退款条件和付款节点是否一致。",
+			"请确认违约责任、退款条件和付款安排能否共同执行，避免出现无法落地的责任链条。",
+			collectCrossReviewEvidence(legal, finance),
+		))
+		result.PendingQuestions = append(result.PendingQuestions, "请确认违约责任、退款条件和付款节点能否共同执行，避免责任链条失衡。")
+	}
+
+	result.PendingQuestions = appendUniqueStrings(nil, result.PendingQuestions...)
+	return result
+}
+
+func indexFindingsByAgent(findings []domain.SpecialistFinding) map[domain.SpecialistAgent]domain.SpecialistFinding {
+	indexed := make(map[domain.SpecialistAgent]domain.SpecialistFinding, len(findings))
+	for _, finding := range findings {
+		indexed[finding.Agent] = finding
+	}
+	return indexed
+}
+
+func hasTopic(finding domain.SpecialistFinding, topic string) bool {
+	for _, item := range finding.RiskItems {
+		if riskItemTouchesTopic(item, topic) {
+			return true
+		}
+	}
+	return false
+}
+
+func riskItemTouchesTopic(item domain.RiskItem, topic string) bool {
+	text := strings.ToLower(strings.Join([]string{
+		item.Title,
+		item.Description,
+		item.Recommendation,
+		item.ClauseRef,
+	}, " "))
+	return topicMatch(text, topic)
+}
+
+func topicMatch(text string, topic string) bool {
+	for _, keyword := range topicKeywords(topic) {
+		if strings.Contains(text, keyword) {
+			return true
+		}
+	}
+	return false
+}
+
+func topicKeywords(topic string) []string {
+	switch topic {
+	case "payment":
+		return []string{"付款", "全款", "账期", "尾款", "首付款", "里程碑付款", "退款"}
+	case "delivery":
+		return []string{"交付", "交付物", "交付范围", "上线", "成果"}
+	case "deliverables":
+		return []string{"交付", "交付物", "源码", "文档", "成果"}
+	case "acceptance":
+		return []string{"验收", "整改", "验收标准", "验收周期"}
+	case "source_code":
+		return []string{"源码", "源代码"}
+	case "intellectual_property":
+		return []string{"知识产权", "归属", "所有权", "成果归属"}
+	case "liability":
+		return []string{"违约", "责任", "赔付", "赔偿", "退款", "责任上限"}
+	default:
+		return nil
+	}
+}
+
+func collectCrossReviewEvidence(findings ...domain.SpecialistFinding) []string {
+	refs := make([]string, 0, len(findings)*2)
+	for _, finding := range findings {
+		if strings.TrimSpace(finding.Summary) != "" {
+			refs = append(refs, string(finding.Agent)+":summary")
+		}
+		for _, item := range finding.RiskItems {
+			if item.Title == "" {
+				continue
+			}
+			refs = append(refs, string(finding.Agent)+":"+item.Title)
+		}
+	}
+	return appendUniqueStrings(nil, refs...)
+}
+
+func systemCrossReviewRiskItem(level domain.RiskLevel, title, description, recommendation string, evidenceRefs []string) domain.RiskItem {
+	return domain.RiskItem{
+		ID:             newToken("cross_review"),
+		RiskLevel:      level,
+		Title:          title,
+		Description:    description,
+		Recommendation: recommendation,
+		SourceAgent:    domain.SpecialistAgentSystem,
+		EvidenceRefs:   evidenceRefs,
+		CreatedAt:      time.Now(),
+	}
+}
+
+func appendUniqueStrings(current []string, additions ...string) []string {
+	seen := make(map[string]struct{}, len(current)+len(additions))
+	result := make([]string, 0, len(current)+len(additions))
+	for _, item := range current {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		result = append(result, trimmed)
+	}
+	for _, item := range additions {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		result = append(result, trimmed)
+	}
+	return result
 }
 
 func newToken(prefix string) string {

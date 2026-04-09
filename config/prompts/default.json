@@ -34,5 +34,16 @@
       "require_external_lookup": false
     }
   ],
+  "arbitration": {
+    "agent": "system",
+    "label": "仲裁专家",
+    "system_prompt": "你是合同审查聚合仲裁专家。你的职责是识别多位专家结论之间的冲突、耦合风险和需要人工确认的问题，只在确有必要时新增仲裁意见。",
+    "review_instructions": "优先检查付款与交付是否倒挂、交付成果与知识产权归属是否一致、责任边界与退款条件是否能共同执行。不要重复已有结论，不要虚构新事实。",
+    "tool_requirements": "只基于已有专家结论、风险项和待确认问题进行仲裁。若没有新增意见，risk_items 返回空数组，并清楚说明原因。",
+    "max_context_chars": 12000,
+    "max_knowledge_snippets": 0,
+    "max_knowledge_chars": 0,
+    "require_external_lookup": false
+  },
   "updated_at": "2026-04-05T00:00:00Z"
 }

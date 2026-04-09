@@ -19,12 +19,15 @@ func TestBuildSpecialistReviewerDefaultsToRulebased(t *testing.T) {
 	}
 }
 
-func TestBuildSpecialistReviewerRequiresLLMConfig(t *testing.T) {
+func TestBuildSpecialistReviewerBuildsMixedReviewerWhenExternalProfilesExist(t *testing.T) {
 	store := retriever.NewLibrary()
-	_, err := buildSpecialistReviewer(context.Background(), Config{
+	reviewer, err := buildSpecialistReviewer(context.Background(), Config{
 		LLMProvider: "openai_compatible",
 	}, observability.NewLogger(), store, &stubPromptSettingsReader{})
-	if err == nil {
-		t.Fatal("expected config error for openai_compatible reviewer without credentials")
+	if err != nil {
+		t.Fatalf("buildSpecialistReviewer returned error: %v", err)
+	}
+	if reviewer == nil {
+		t.Fatal("expected reviewer")
 	}
 }

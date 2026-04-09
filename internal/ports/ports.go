@@ -18,6 +18,10 @@ type SpecialistReviewer interface {
 	Review(ctx context.Context, task *domain.ContractReviewTask, agent domain.SpecialistAgent) (domain.SpecialistFinding, error)
 }
 
+type FindingArbiter interface {
+	Arbitrate(ctx context.Context, task *domain.ContractReviewTask, findings []domain.SpecialistFinding) (domain.ArbitrationResult, error)
+}
+
 type ClauseRetriever interface {
 	RetrieveClauses(ctx context.Context, task *domain.ContractReviewTask, agent domain.SpecialistAgent) ([]domain.KnowledgeSnippet, error)
 }

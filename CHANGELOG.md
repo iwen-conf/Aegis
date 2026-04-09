@@ -66,7 +66,7 @@ All notable changes to this project will be documented in this file.
 - Knowledge management APIs for list, upsert, delete, and import
 - Bearer-token protection for `/v1/admin/*`
 - Redis-backed webhook alert delivery with idempotent locking
-- Configurable specialist reviewer backends: `rulebased`, `openai_compatible`
+- Configurable specialist reviewer backends: `rulebased`, `openai_compatible`, `anthropic`, `gemini`, `xai`
 - Configurable retriever backends: `embedded`, `file`, `postgres`
 - PostgreSQL task persistence and knowledge retrieval
 - Redis checkpoint store and idempotency store

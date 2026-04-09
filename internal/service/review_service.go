@@ -309,11 +309,29 @@ func (s *ReviewService) GetAdminOverview(ctx context.Context, limit int, scopeID
 		case item.Status == domain.TaskStatusAwaitingHumanReview || item.HumanReviewApplied:
 			overview.AutomationCounts.EscalatedToHumanReview++
 		}
+		if item.ArbitrationApplied {
+			overview.AutomationCounts.ArbitrationApplied++
+			if item.Status == domain.TaskStatusAwaitingHumanReview || item.HumanReviewApplied {
+				overview.AutomationCounts.ArbitratedEscalated++
+			}
+			switch item.ArbitrationFeedback {
+			case domain.ArbitrationFeedbackCorrect:
+				overview.AutomationCounts.ArbitrationCorrect++
+			case domain.ArbitrationFeedbackInsufficient:
+				overview.AutomationCounts.ArbitrationInsufficient++
+			case domain.ArbitrationFeedbackWrong:
+				overview.AutomationCounts.ArbitrationWrong++
+			}
+		}
 	}
 
 	overview.AutomationCounts.MeasuredTotal = overview.AutomationCounts.AutoCompleted + overview.AutomationCounts.EscalatedToHumanReview
 	if overview.AutomationCounts.MeasuredTotal > 0 {
 		overview.AutomationCounts.AutoCompletionRate = float64(overview.AutomationCounts.AutoCompleted) / float64(overview.AutomationCounts.MeasuredTotal)
+		overview.AutomationCounts.ArbitrationRate = float64(overview.AutomationCounts.ArbitrationApplied) / float64(overview.AutomationCounts.MeasuredTotal)
+	}
+	if overview.AutomationCounts.ArbitrationApplied > 0 {
+		overview.AutomationCounts.ArbitratedEscalationRate = float64(overview.AutomationCounts.ArbitratedEscalated) / float64(overview.AutomationCounts.ArbitrationApplied)
 	}
 
 	return overview, nil
@@ -430,11 +448,24 @@ func (s *ReviewService) ResumeReview(ctx context.Context, taskID string, request
 		return nil, domain.ErrTaskAlreadyFinalized
 	}
 
+	arbitrationFeedbackInput := strings.TrimSpace(request.ArbitrationFeedback)
+	arbitrationFeedback := domain.NormalizeArbitrationFeedback(arbitrationFeedbackInput)
+	if arbitrationFeedbackInput != "" && arbitrationFeedback == "" {
+		return nil, domain.ErrArbitrationFeedbackInvalid
+	}
+	if !task.Summary().ArbitrationApplied {
+		arbitrationFeedback = ""
+	}
+	if task.Summary().ArbitrationApplied && arbitrationFeedback == "" {
+		return nil, domain.ErrArbitrationFeedbackRequired
+	}
+
 	decision := domain.HumanReviewDecision{
-		Action:    strings.TrimSpace(request.Action),
-		Reviewer:  strings.TrimSpace(request.Reviewer),
-		Notes:     strings.TrimSpace(request.Notes),
-		DecidedAt: time.Now(),
+		Action:              strings.TrimSpace(request.Action),
+		Reviewer:            strings.TrimSpace(request.Reviewer),
+		Notes:               strings.TrimSpace(request.Notes),
+		ArbitrationFeedback: arbitrationFeedback,
+		DecidedAt:           time.Now(),
 	}
 	if decision.Reviewer == "" {
 		decision.Reviewer = "人工复核"
@@ -483,6 +514,7 @@ func normalizeReviewListFilter(filter domain.ReviewListFilter) domain.ReviewList
 	}
 	filter.ContractID = strings.TrimSpace(filter.ContractID)
 	filter.ProjectID = strings.TrimSpace(filter.ProjectID)
+	filter.ArbitrationFeedback = domain.NormalizeArbitrationFeedback(string(filter.ArbitrationFeedback))
 	filter.Query = strings.TrimSpace(filter.Query)
 	return filter
 }

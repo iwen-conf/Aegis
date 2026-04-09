@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -227,6 +228,40 @@ func TestResumeReviewCompletesTask(t *testing.T) {
 	}
 	if resumed.Report == nil || !resumed.Report.HumanReviewApplied {
 		t.Fatal("expected report to reflect human review")
+	}
+}
+
+func TestResumeReviewRequiresArbitrationFeedbackForArbitratedTask(t *testing.T) {
+	service := newTestReviewService()
+
+	now := time.Now()
+	task := &domain.ContractReviewTask{
+		TaskID:       "review_arbitrated_feedback",
+		RootTaskID:   "review_arbitrated_feedback",
+		ContractID:   uuid.NewString(),
+		Revision:     1,
+		ContractName: "仲裁待确认合同",
+		ContractType: domain.ContractTypeSoftwareDevelopment,
+		Status:       domain.TaskStatusAwaitingHumanReview,
+		CurrentStage: domain.StageHumanReview,
+		CheckpointID: "review:v1:review_arbitrated_feedback:r1:human_review",
+		Report: &domain.ReviewReport{
+			ArbitrationApplied: true,
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := service.tasks.Save(context.Background(), task); err != nil {
+		t.Fatalf("tasks.Save returned error: %v", err)
+	}
+
+	_, err := service.ResumeReview(context.Background(), task.TaskID, domain.ResumeReviewRequest{
+		Reviewer: "法务负责人",
+		Action:   "needs_changes",
+		Notes:    "请重新确认付款与交付条款。",
+	})
+	if !errors.Is(err, domain.ErrArbitrationFeedbackRequired) {
+		t.Fatalf("expected arbitration feedback required error, got %v", err)
 	}
 }
 
@@ -904,6 +939,24 @@ func TestGetAdminOverviewIncludesAutomationCounts(t *testing.T) {
 		t.Fatalf("ResumeReview returned error: %v", err)
 	}
 
+	arbitratedTask, err := service.tasks.Get(context.Background(), manual.TaskID)
+	if err != nil {
+		t.Fatalf("tasks.Get returned error: %v", err)
+	}
+	if arbitratedTask.Report == nil {
+		t.Fatal("expected resumed task report to exist")
+	}
+	arbitratedTask.Report.ArbitrationApplied = true
+	arbitratedTask.Report.ArbitrationSummary = "仲裁复核认为付款与成果归属需要联合确认。"
+	if arbitratedTask.HumanDecision == nil {
+		t.Fatal("expected resumed task to keep human decision")
+	}
+	arbitratedTask.HumanDecision.ArbitrationFeedback = domain.ArbitrationFeedbackCorrect
+	arbitratedTask.Report.ArbitrationFeedback = domain.ArbitrationFeedbackCorrect
+	if err := service.tasks.Save(context.Background(), arbitratedTask); err != nil {
+		t.Fatalf("tasks.Save returned error: %v", err)
+	}
+
 	overview, err := service.GetAdminOverview(context.Background(), 10, nil)
 	if err != nil {
 		t.Fatalf("GetAdminOverview returned error: %v", err)
@@ -913,6 +966,21 @@ func TestGetAdminOverviewIncludesAutomationCounts(t *testing.T) {
 	}
 	if overview.AutomationCounts.EscalatedToHumanReview != 1 {
 		t.Fatalf("expected one escalated task, got %d", overview.AutomationCounts.EscalatedToHumanReview)
+	}
+	if overview.AutomationCounts.ArbitrationApplied == 0 {
+		t.Fatalf("expected arbitrated task count to be tracked, got %d", overview.AutomationCounts.ArbitrationApplied)
+	}
+	if overview.AutomationCounts.ArbitrationCorrect != 1 {
+		t.Fatalf("expected one correct arbitration feedback, got %d", overview.AutomationCounts.ArbitrationCorrect)
+	}
+	if overview.AutomationCounts.ArbitrationRate == 0 {
+		t.Fatalf("expected arbitration rate to be tracked, got %v", overview.AutomationCounts.ArbitrationRate)
+	}
+	if overview.AutomationCounts.ArbitratedEscalated == 0 {
+		t.Fatalf("expected arbitrated escalated count to be tracked, got %d", overview.AutomationCounts.ArbitratedEscalated)
+	}
+	if overview.AutomationCounts.ArbitratedEscalationRate == 0 {
+		t.Fatalf("expected arbitrated escalation rate to be tracked, got %v", overview.AutomationCounts.ArbitratedEscalationRate)
 	}
 	if overview.AutomationCounts.MeasuredTotal != 2 {
 		t.Fatalf("expected measured total 2, got %d", overview.AutomationCounts.MeasuredTotal)
@@ -933,6 +1001,7 @@ func newTestReviewService() *ReviewService {
 		parser.NewTextParser(),
 		rules.NewEvaluator(),
 		specialistReviewer,
+		nil,
 		alert.NewDispatcher(),
 		reporter.NewBuilder(),
 		taskStore,
